@@ -33,6 +33,29 @@ function savePersistedCustomCategories() {
   } catch {}
 }
 
+// Logs de partidas (visíveis apenas em /logs)
+const LOGS_FILE = path.join(__dirname, 'game-logs.json');
+let gameLogs = [];
+try {
+  if (fs.existsSync(LOGS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(LOGS_FILE, 'utf8'));
+    if (Array.isArray(parsed)) gameLogs = parsed;
+  }
+} catch {}
+
+function recordLog(entry) {
+  const item = {
+    id: crypto.randomUUID(),
+    ts: Date.now(),
+    ...entry
+  };
+  gameLogs.unshift(item);
+  if (gameLogs.length > 500) gameLogs.length = 500;
+  try {
+    fs.writeFileSync(LOGS_FILE, JSON.stringify(gameLogs, null, 2), 'utf8');
+  } catch {}
+}
+
 const PLAYER_COLORS = [
   '#8b5cf6', // Roxo
   '#ec4899', // Rosa
@@ -367,7 +390,23 @@ function commitReviewAndNext(room) {
     stoppedBy: room.stoppedBy,
     scores: { ...scores }
   });
-  if (room.settings.totalRounds > 0 && room.round >= room.settings.totalRounds) {
+  const ranking = [...room.players]
+    .sort((a, b) => b.score - a.score)
+    .map(p => ({ name: p.name, avatar: p.avatar, score: p.score, roundPts: scores[p.id] || 0 }));
+  const isFinished = room.settings.totalRounds > 0 && room.round >= room.settings.totalRounds;
+  const topScore = ranking[0] ? ranking[0].score : 0;
+  const winners = ranking.filter(p => p.score === topScore).map(p => `${p.avatar} ${p.name}`);
+  recordLog({
+    type: isFinished ? 'match_finished' : 'round_finished',
+    roomCode: room.code,
+    round: room.round,
+    totalRounds: room.settings.totalRounds,
+    letter: room.currentLetter,
+    stoppedBy: room.stoppedBy,
+    winners,
+    players: ranking
+  });
+  if (isFinished) {
     room.phase = 'finished';
     broadcast(room, 'state');
     return;
@@ -542,6 +581,12 @@ const server = http.createServer(async (req, res) => {
         score: 0
       };
       const room = createRoom(code, player);
+      recordLog({
+        type: 'room_created',
+        roomCode: room.code,
+        host: `${player.avatar} ${player.name}`,
+        players: [{ name: player.name, avatar: player.avatar, score: 0 }]
+      });
       return sendJson(res, 201, { playerId: player.id, room: serializeRoom(room) });
     }
 
@@ -912,6 +957,95 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // Secret standalone logs page (not linked anywhere in game UI)
+    if (req.method === 'GET' && pathname === '/api/logs') {
+      return sendJson(res, 200, { logs: gameLogs, activeRooms: rooms.size });
+    }
+    if (req.method === 'GET' && (pathname === '/logs' || pathname === '/logs/')) {
+      const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Logs · Malu Stop</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #0d1025; color: #f8fafc; padding: 20px; }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+    .btn { padding: 8px 14px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .btn.active { background: #7c5cff; border-color: #7c5cff; }
+    .card { background: #161c36; border: 1px solid #2b3561; border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .badge { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; }
+    .b-room { background: rgba(56, 198, 255, .18); color: #7dd3fc; }
+    .b-round { background: rgba(139, 92, 246, .22); color: #c4b5fd; }
+    .b-match { background: rgba(250, 204, 21, .2); color: #fde047; }
+    .meta { color: #94a3b8; font-size: 12px; }
+    .players { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .pill { background: #0f172a; border: 1px solid #334155; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+    .empty { text-align: center; color: #64748b; padding: 40px 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Logs de Partidas</h1>
+    <div class="sub" id="summary">Carregando...</div>
+    <div class="toolbar">
+      <button class="btn active" id="btn-today">Hoje</button>
+      <button class="btn" id="btn-all">Todos os dias</button>
+      <button class="btn" id="btn-refresh">Atualizar</button>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script>
+    let mode = 'today';
+    let allLogs = [];
+    function isToday(ts) {
+      const d = new Date(ts), n = new Date();
+      return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+    }
+    function fmt(ts) {
+      return new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    function render() {
+      const list = mode === 'today' ? allLogs.filter(l => isToday(l.ts)) : allLogs;
+      const roomsCount = new Set(list.filter(l => l.type === 'room_created').map(l => l.roomCode)).size;
+      const matchesCount = list.filter(l => l.type === 'match_finished').length;
+      document.getElementById('summary').textContent = list.length + ' evento(s) · ' + roomsCount + ' sala(s) criada(s) · ' + matchesCount + ' partida(s) finalizada(s)';
+      const box = document.getElementById('list');
+      if (!list.length) {
+        box.innerHTML = '<div class="empty">Nenhuma partida registrada ainda neste período.</div>';
+        return;
+      }
+      box.innerHTML = list.map(l => {
+        const cls = l.type === 'match_finished' ? 'b-match' : l.type === 'round_finished' ? 'b-round' : 'b-room';
+        const lbl = l.type === 'match_finished' ? 'Partida finalizada' : l.type === 'round_finished' ? ('Rodada ' + l.round + ' (' + (l.letter || '-') + ')') : 'Sala criada';
+        const winners = l.winners && l.winners.length ? ' · 🏆 ' + l.winners.join(', ') : '';
+        const host = l.host ? ' · Criada por ' + l.host : '';
+        const players = (l.players || []).map(p => '<span class="pill">' + (p.avatar || '') + ' ' + (p.name || '') + ' — <b>' + (p.score ?? 0) + ' pts</b></span>').join('');
+        return '<div class="card"><div class="row"><div><span class="badge ' + cls + '">' + lbl + '</span> <b>Sala ' + (l.roomCode || '-') + '</b>' + host + winners + '</div><span class="meta">' + fmt(l.ts) + '</span></div>' + (players ? '<div class="players">' + players + '</div>' : '') + '</div>';
+      }).join('');
+    }
+    async function load() {
+      const r = await fetch('/api/logs');
+      const d = await r.json();
+      allLogs = d.logs || [];
+      render();
+    }
+    document.getElementById('btn-today').onclick = () => { mode = 'today'; document.getElementById('btn-today').classList.add('active'); document.getElementById('btn-all').classList.remove('active'); render(); };
+    document.getElementById('btn-all').onclick = () => { mode = 'all'; document.getElementById('btn-all').classList.add('active'); document.getElementById('btn-today').classList.remove('active'); render(); };
+    document.getElementById('btn-refresh').onclick = load;
+    load();
+  </script>
+</body>
+</html>`;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(html);
+    }
+
     // Short URL routes: /malustop/:code and direct /:code (e.g. /3423)
     if (req.method === 'GET' && /^\/malustop\/[A-Za-z0-9]{1,6}\/?$/.test(pathname)) {
       return serveStatic(req, res, '/index.html');
@@ -920,7 +1054,8 @@ const server = http.createServer(async (req, res) => {
       req.method === 'GET' &&
       /^\/[A-Za-z0-9]{1,6}\/?$/.test(pathname) &&
       !pathname.startsWith('/api') &&
-      pathname !== '/favicon.ico'
+      pathname !== '/favicon.ico' &&
+      pathname !== '/logs'
     ) {
       return serveStatic(req, res, '/index.html');
     }
