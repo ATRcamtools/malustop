@@ -1,0 +1,12 @@
+{
+  "name": "malu-stop",
+  "version": "1.0.0",
+  "description": "Jogo de Stop (Adedonha) em família em tempo real",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

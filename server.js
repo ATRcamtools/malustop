@@ -1,0 +1,771 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const CATEGORIES = [
+  { id: 'nome', label: 'Nome', default: true },
+  { id: 'animal', label: 'Animal', default: true },
+  { id: 'fruta', label: 'Fruta', default: true },
+  { id: 'objeto', label: 'Objeto', default: true },
+  { id: 'cor', label: 'Cor', default: true },
+  { id: 'comida', label: 'Comida', default: true },
+  { id: 'lugar', label: 'Cidade / País', default: false },
+  { id: 'profissao', label: 'Profissão', default: false },
+  { id: 'parte_corpo', label: 'Parte do corpo', default: false },
+  { id: 'filme', label: 'Filme / Desenho', default: false },
+  { id: 'carro', label: 'Marca / Carro', default: false },
+  { id: 'musica', label: 'Música / Esporte', default: false }
+];
+
+const PLAYER_COLORS = [
+  '#8b5cf6', // Roxo
+  '#ec4899', // Rosa
+  '#06b6d4', // Ciano
+  '#22c55e', // Verde
+  '#f59e0b', // Laranja
+  '#3b82f6', // Azul
+  '#ef4444', // Vermelho
+  '#14b8a6'  // Turquesa
+];
+
+const EASY_LETTERS = 'ABCDEFGHIJLMNOPQRSTUV'.split('');
+const ALL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVXYZ'.split('');
+
+const rooms = new Map();
+// Map<roomCode, Set<{ res, playerId }>>
+const roomClients = new Map();
+
+function getLocalIPv4s() {
+  const nets = os.networkInterfaces();
+  const ips = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        ips.push({ name, address: net.address });
+      }
+    }
+  }
+  return ips;
+}
+
+function normalize(str) {
+  return String(str || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function firstCharMatches(word, letter) {
+  const n = normalize(word);
+  const l = normalize(letter);
+  return n.length > 0 && n[0] === l;
+}
+
+function sanitizeRoomCode(code) {
+  return String(code || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+}
+
+function generateRoomCode() {
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function pickPlayerColor(room) {
+  if (!room) return PLAYER_COLORS[0];
+  const used = new Set(room.players.map(p => p.color));
+  for (const c of PLAYER_COLORS) {
+    if (!used.has(c)) return c;
+  }
+  return PLAYER_COLORS[room.players.length % PLAYER_COLORS.length];
+}
+
+function createRoom(code, hostPlayer) {
+  const room = {
+    code,
+    hostId: hostPlayer.id,
+    phase: 'lobby', // lobby | drawing | playing | review | finished
+    round: 1,
+    settings: {
+      categories: CATEGORIES.filter(c => c.default).map(c => c.id),
+      customCategories: [], // [{ id, label }]
+      timeLimit: 240, // 4 min default as suggested by user; 0 = unlimited
+      totalRounds: 4, // 2, 4, 6, 8, 10, 0 = livre
+      includeHardLetters: false
+    },
+    usedLetters: [],
+    currentLetter: '',
+    roundEndsAt: null,
+    stoppedBy: null,
+    players: [hostPlayer],
+    answers: {},
+    validity: {},
+    roundScores: {},
+    reviewCatIndex: 0,
+    reviewSubPhase: 'category', // 'category' | 'summary'
+    reviewOkIds: [],
+    lastEventToast: null,
+    history: [],
+    timerId: null,
+    drawTimeoutId: null,
+    updatedAt: Date.now()
+  };
+  rooms.set(code, room);
+  roomClients.set(code, new Set());
+  return room;
+}
+
+function getAllCategories(room) {
+  return [...CATEGORIES, ...(room.settings.customCategories || [])];
+}
+
+function computeReviewScores(room) {
+  const scores = {};
+  const details = {}; // details[catId][playerId] = { text, valid, pts, duplicate }
+
+  for (const p of room.players) {
+    scores[p.id] = 0;
+  }
+
+  for (const catId of room.settings.categories) {
+    details[catId] = {};
+    const counts = new Map();
+    let totalValidInCat = 0;
+
+    // Count normalized valid answers for duplicate & sole-responder detection
+    for (const p of room.players) {
+      const raw = (room.answers[p.id] && room.answers[p.id][catId]) || '';
+      const valid = !!(room.validity[p.id] && room.validity[p.id][catId]);
+      if (valid) {
+        totalValidInCat += 1;
+        const key = normalize(raw);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+
+    for (const p of room.players) {
+      const raw = (room.answers[p.id] && room.answers[p.id][catId]) || '';
+      const valid = !!(room.validity[p.id] && room.validity[p.id][catId]);
+      let pts = 0;
+      let duplicate = false;
+      let sole = false;
+      if (valid) {
+        const key = normalize(raw);
+        duplicate = (counts.get(key) || 0) > 1;
+        sole = totalValidInCat === 1 && room.players.length > 1;
+        pts = duplicate ? 5 : sole ? 15 : 10;
+      }
+      scores[p.id] += pts;
+      details[catId][p.id] = { text: raw, valid, pts, duplicate, sole };
+    }
+  }
+
+  room.roundScores = scores;
+  return { scores, details };
+}
+
+function serializeRoom(room) {
+  const ips = getLocalIPv4s();
+  const primaryIp = ips[0] ? ips[0].address : 'localhost';
+  const review = room.phase === 'review' ? computeReviewScores(room) : null;
+
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    phase: room.phase,
+    round: room.round,
+    settings: room.settings,
+    categoriesCatalog: getAllCategories(room),
+    currentLetter: room.currentLetter,
+    usedLetters: room.usedLetters,
+    roundEndsAt: room.roundEndsAt,
+    serverNow: Date.now(),
+    stoppedBy: room.stoppedBy,
+    players: room.players.map(p => ({
+      id: p.id,
+      name: p.name,
+      avatar: p.avatar,
+      color: p.color,
+      score: p.score,
+      connected: isPlayerConnected(room.code, p.id),
+      filledCount: countValidDraft(room, p.id)
+    })),
+    review,
+    reviewState: room.phase === 'review' ? {
+      subPhase: room.reviewSubPhase,
+      catIndex: room.reviewCatIndex,
+      totalCats: room.settings.categories.length,
+      currentCatId: room.settings.categories[room.reviewCatIndex] || null,
+      okIds: room.reviewOkIds,
+      lastToast: room.lastEventToast
+    } : null,
+    history: room.history,
+    lanUrl: `http://${primaryIp}:${PORT}`,
+    allUrls: ips.map(i => `http://${i.address}:${PORT}`)
+  };
+}
+
+function countValidDraft(room, playerId) {
+  if (!room.currentLetter || !room.answers[playerId]) return 0;
+  let count = 0;
+  for (const catId of room.settings.categories) {
+    if (firstCharMatches(room.answers[playerId][catId] || '', room.currentLetter)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function isPlayerConnected(code, playerId) {
+  const set = roomClients.get(code);
+  if (!set) return false;
+  for (const c of set) {
+    if (c.playerId === playerId) return true;
+  }
+  return false;
+}
+
+function broadcast(room, eventName = 'state', extraPayload = null) {
+  room.updatedAt = Date.now();
+  const set = roomClients.get(room.code);
+  if (!set) return;
+  const payload = extraPayload || serializeRoom(room);
+  const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of set) {
+    try {
+      client.res.write(data);
+    } catch {
+      // Ignore closed socket
+    }
+  }
+}
+
+function clearRoomTimers(room) {
+  if (room.timerId) {
+    clearTimeout(room.timerId);
+    room.timerId = null;
+  }
+  if (room.drawTimeoutId) {
+    clearTimeout(room.drawTimeoutId);
+    room.drawTimeoutId = null;
+  }
+}
+
+function startRoundDraw(room) {
+  clearRoomTimers(room);
+  const base = room.settings.includeHardLetters ? ALL_LETTERS : EASY_LETTERS;
+  let pool = base.filter(l => !room.usedLetters.includes(l));
+  if (pool.length === 0) {
+    room.usedLetters = [];
+    pool = [...base];
+  }
+  const letter = pool[Math.floor(Math.random() * pool.length)];
+  room.currentLetter = letter;
+  room.usedLetters.push(letter);
+  room.phase = 'drawing';
+  room.stoppedBy = null;
+  room.roundEndsAt = null;
+  room.answers = {};
+  room.validity = {};
+  room.roundScores = {};
+  for (const p of room.players) {
+    room.answers[p.id] = {};
+    room.validity[p.id] = {};
+  }
+
+  broadcast(room, 'state');
+
+  // After 2.3s roulette animation, start playing
+  room.drawTimeoutId = setTimeout(() => {
+    room.phase = 'playing';
+    if (room.settings.timeLimit > 0) {
+      room.roundEndsAt = Date.now() + room.settings.timeLimit * 1000;
+      room.timerId = setTimeout(() => {
+        if (room.phase === 'playing') {
+          finishRound(room, 'Tempo esgotado');
+        }
+      }, room.settings.timeLimit * 1000 + 200);
+    } else {
+      room.roundEndsAt = null;
+    }
+    broadcast(room, 'state');
+  }, 2300);
+}
+
+function finishRound(room, stoppedByLabel) {
+  if (room.phase !== 'playing') return;
+  clearRoomTimers(room);
+  room.phase = 'review';
+  room.stoppedBy = stoppedByLabel;
+  room.roundEndsAt = null;
+  room.reviewCatIndex = 0;
+  room.reviewSubPhase = 'category';
+  room.reviewOkIds = [];
+  room.lastEventToast = null;
+
+  // Auto-evaluate initial validity for every player
+  for (const p of room.players) {
+    if (!room.answers[p.id]) room.answers[p.id] = {};
+    if (!room.validity[p.id]) room.validity[p.id] = {};
+    for (const catId of room.settings.categories) {
+      const val = String(room.answers[p.id][catId] || '').trim();
+      room.answers[p.id][catId] = val;
+      room.validity[p.id][catId] =
+        firstCharMatches(val, room.currentLetter) && normalize(val).length >= 2;
+    }
+  }
+
+  broadcast(room, 'state');
+}
+
+function commitReviewAndNext(room) {
+  if (room.phase !== 'review') return;
+  const { scores } = computeReviewScores(room);
+  for (const p of room.players) {
+    p.score += scores[p.id] || 0;
+  }
+  room.history.push({
+    round: room.round,
+    letter: room.currentLetter,
+    stoppedBy: room.stoppedBy,
+    scores: { ...scores }
+  });
+  if (room.settings.totalRounds > 0 && room.round >= room.settings.totalRounds) {
+    room.phase = 'finished';
+    broadcast(room, 'state');
+    return;
+  }
+  room.round += 1;
+  startRoundDraw(room);
+}
+
+function commitReviewToLobby(room) {
+  if (room.phase !== 'review') return;
+  const { scores } = computeReviewScores(room);
+  for (const p of room.players) {
+    p.score += scores[p.id] || 0;
+  }
+  room.history.push({
+    round: room.round,
+    letter: room.currentLetter,
+    stoppedBy: room.stoppedBy,
+    scores: { ...scores }
+  });
+  room.round += 1;
+  room.phase = 'lobby';
+  broadcast(room, 'state');
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', chunk => {
+      data += chunk;
+      if (data.length > 200_000) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      try {
+        resolve(JSON.parse(data));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, pathname) {
+  let filePath = pathname === '/' ? '/index.html' : pathname;
+  filePath = path.normalize(filePath).replace(/^(\.\.[\/\\])+/, '');
+  const abs = path.join(PUBLIC_DIR, filePath);
+  if (!abs.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  fs.readFile(abs, (err, content) => {
+    if (err) {
+      res.writeHead(404);
+      return res.end('Not found');
+    }
+    const ext = path.extname(abs).toLowerCase();
+    const types = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+      '.json': 'application/json'
+    };
+    res.writeHead(200, {
+      'Content-Type': types[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache'
+    });
+    res.end(content);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+
+  try {
+    // Info & active rooms list for easy 1-tap joining on phones
+    if (req.method === 'GET' && pathname === '/api/info') {
+      const ips = getLocalIPv4s();
+      const primaryIp = ips[0] ? ips[0].address : 'localhost';
+      const activeRooms = Array.from(rooms.values())
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map(r => ({
+          code: r.code,
+          playerCount: r.players.length,
+          phase: r.phase,
+          hostName: (r.players.find(p => p.id === r.hostId) || {}).name || '—'
+        }));
+      return sendJson(res, 200, {
+        port: PORT,
+        lanUrl: `http://${primaryIp}:${PORT}`,
+        allUrls: ips.map(i => `http://${i.address}:${PORT}`),
+        categories: CATEGORIES,
+        activeRooms
+      });
+    }
+
+    // SSE stream
+    if (req.method === 'GET' && pathname === '/api/events') {
+      const code = sanitizeRoomCode(url.searchParams.get('room'));
+      const playerId = String(url.searchParams.get('playerId') || '');
+      const room = rooms.get(code);
+      if (!room) {
+        res.writeHead(404);
+        return res.end('Room not found');
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+      res.write(': connected\n\n');
+
+      const client = { res, playerId };
+      const set = roomClients.get(code);
+      set.add(client);
+
+      // Send initial state and notify others player connected
+      res.write(`event: state\ndata: ${JSON.stringify(serializeRoom(room))}\n\n`);
+      broadcast(room, 'state');
+
+      const keepAlive = setInterval(() => {
+        try {
+          res.write(': ping\n\n');
+        } catch {
+          clearInterval(keepAlive);
+        }
+      }, 15000);
+
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        set.delete(client);
+        broadcast(room, 'state');
+      });
+      return;
+    }
+
+    // Create room
+    if (req.method === 'POST' && pathname === '/api/rooms') {
+      const body = await readBody(req);
+      const name = String(body.name || '').trim().slice(0, 20) || 'Jogador';
+      const avatar = String(body.avatar || '😄').slice(0, 4);
+      let code = sanitizeRoomCode(body.code);
+      if (!code) code = generateRoomCode();
+      if (rooms.has(code)) {
+        // If room exists, join it instead? Let user know
+        return sendJson(res, 409, { error: `A sala ${code} já existe. Clique em Entrar!` });
+      }
+      const player = {
+        id: crypto.randomUUID(),
+        name,
+        avatar,
+        color: PLAYER_COLORS[0],
+        score: 0
+      };
+      const room = createRoom(code, player);
+      return sendJson(res, 201, { playerId: player.id, room: serializeRoom(room) });
+    }
+
+    // Join room
+    if (req.method === 'POST' && pathname === '/api/rooms/join') {
+      const body = await readBody(req);
+      const code = sanitizeRoomCode(body.code);
+      const name = String(body.name || '').trim().slice(0, 20) || 'Jogador';
+      const avatar = String(body.avatar || '🙂').slice(0, 4);
+      const existingId = String(body.playerId || '');
+      const room = rooms.get(code);
+      if (!room) {
+        return sendJson(res, 404, { error: `Sala ${code || '?'} não encontrada.` });
+      }
+
+      let player = room.players.find(p => p.id === existingId);
+      if (!player) {
+        player = {
+          id: crypto.randomUUID(),
+          name,
+          avatar,
+          color: pickPlayerColor(room),
+          score: 0
+        };
+        room.players.push(player);
+        room.answers[player.id] = {};
+        room.validity[player.id] = {};
+      } else {
+        player.name = name;
+        player.avatar = avatar;
+      }
+
+      broadcast(room, 'state');
+      return sendJson(res, 200, { playerId: player.id, room: serializeRoom(room) });
+    }
+
+    // Update settings
+    if (req.method === 'POST' && pathname === '/api/rooms/settings') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      if (room.phase !== 'lobby') return sendJson(res, 400, { error: 'Só é possível editar no lobby' });
+
+      if (typeof body.addCustomCategory === 'string') {
+        const label = body.addCustomCategory.trim().slice(0, 26);
+        if (label) {
+          const allCats = getAllCategories(room);
+          const slug = 'c_' + normalize(label).replace(/[^a-z0-9]+/g, '_') + '_' + Math.floor(Math.random() * 100);
+          if (!allCats.some(c => normalize(c.label) === normalize(label))) {
+            room.settings.customCategories.push({ id: slug, label, custom: true });
+            if (room.settings.categories.length < 12) {
+              room.settings.categories.push(slug);
+            }
+          }
+        }
+      }
+      if (Array.isArray(body.categories)) {
+        const validIds = new Set(getAllCategories(room).map(c => c.id));
+        const filtered = body.categories.filter(id => validIds.has(id)).slice(0, 12);
+        if (filtered.length >= 1) room.settings.categories = filtered;
+      }
+      if (typeof body.timeLimit === 'number' && [0, 60, 120, 180, 240, 300].includes(body.timeLimit)) {
+        room.settings.timeLimit = body.timeLimit;
+      }
+      if (typeof body.totalRounds === 'number' && [0, 2, 4, 6, 8, 10].includes(body.totalRounds)) {
+        room.settings.totalRounds = body.totalRounds;
+      }
+      if (typeof body.includeHardLetters === 'boolean') {
+        room.settings.includeHardLetters = body.includeHardLetters;
+      }
+
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Start round
+    if (req.method === 'POST' && pathname === '/api/rooms/start') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      startRoundDraw(room);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Sync draft answers while playing
+    if (req.method === 'POST' && pathname === '/api/rooms/draft') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      const playerId = String(body.playerId || '');
+      if (!room.players.some(p => p.id === playerId)) return sendJson(res, 403, { error: 'Jogador inválido' });
+      if (room.phase !== 'playing') return sendJson(res, 200, { ok: true });
+
+      if (!room.answers[playerId]) room.answers[playerId] = {};
+      const incoming = body.answers || {};
+      for (const catId of room.settings.categories) {
+        if (typeof incoming[catId] === 'string') {
+          room.answers[playerId][catId] = incoming[catId].slice(0, 60);
+        }
+      }
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Call STOP!
+    if (req.method === 'POST' && pathname === '/api/rooms/stop') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      const player = room.players.find(p => p.id === body.playerId);
+      if (!player) return sendJson(res, 403, { error: 'Jogador inválido' });
+
+      // Save caller's final answers first
+      if (room.phase === 'playing' && body.answers) {
+        if (!room.answers[player.id]) room.answers[player.id] = {};
+        for (const catId of room.settings.categories) {
+          if (typeof body.answers[catId] === 'string') {
+            room.answers[player.id][catId] = body.answers[catId].slice(0, 60);
+          }
+        }
+      }
+
+      finishRound(room, `${player.avatar} ${player.name}`);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Toggle validity of an answer in review
+    if (req.method === 'POST' && pathname === '/api/rooms/toggle-valid') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      if (room.phase !== 'review') return sendJson(res, 400, { error: 'Fora da conferência' });
+
+      const actor = room.players.find(p => p.id === body.playerId);
+      const targetPlayerId = String(body.targetPlayerId || '');
+      const target = room.players.find(p => p.id === targetPlayerId);
+      const catId = String(body.catId || '');
+      if (!room.validity[targetPlayerId]) room.validity[targetPlayerId] = {};
+      const currentRaw = (room.answers[targetPlayerId] && room.answers[targetPlayerId][catId]) || '';
+      if (!currentRaw.trim()) return sendJson(res, 200, { ok: true });
+
+      const nextValid = !room.validity[targetPlayerId][catId];
+      room.validity[targetPlayerId][catId] = nextValid;
+      // Reset OKs when someone changes validity so everyone confirms the updated score
+      room.reviewOkIds = [];
+      const actorName = actor ? actor.name : 'Alguém';
+      const targetName = target ? target.name : '';
+      room.lastEventToast = {
+        id: Date.now() + '-' + Math.random(),
+        text: nextValid
+          ? `${actorName} aceitou "${currentRaw}" (${targetName})`
+          : `${actorName} marcou "Não vale" em "${currentRaw}" (${targetName})`
+      };
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Player confirms OK on current review category (waits for ALL players)
+    if (req.method === 'POST' && pathname === '/api/rooms/review-ok') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      if (room.phase !== 'review' || room.reviewSubPhase !== 'category') {
+        return sendJson(res, 200, { ok: true });
+      }
+      const playerId = String(body.playerId || '');
+      if (!room.players.some(p => p.id === playerId)) return sendJson(res, 403, { error: 'Jogador inválido' });
+
+      if (!room.reviewOkIds.includes(playerId)) {
+        room.reviewOkIds.push(playerId);
+      }
+
+      // Check consensus among connected players (fallback to all players if none show connected)
+      const activePlayers = room.players.filter(p => isPlayerConnected(room.code, p.id));
+      const required = activePlayers.length > 0 ? activePlayers : room.players;
+      const allOk = required.every(p => room.reviewOkIds.includes(p.id));
+
+      if (allOk) {
+        if (room.reviewCatIndex < room.settings.categories.length - 1) {
+          room.reviewCatIndex += 1;
+          room.reviewOkIds = [];
+          room.lastEventToast = null;
+        } else {
+          room.reviewSubPhase = 'summary';
+          room.reviewOkIds = [];
+          room.lastEventToast = null;
+        }
+      }
+
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Commit review scores and start next round
+    if (req.method === 'POST' && pathname === '/api/rooms/next') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      commitReviewAndNext(room);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Commit review scores and go back to lobby
+    if (req.method === 'POST' && pathname === '/api/rooms/lobby') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      if (room.phase === 'review') {
+        commitReviewToLobby(room);
+      } else {
+        clearRoomTimers(room);
+        room.phase = 'lobby';
+        broadcast(room, 'state');
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Reset scores
+    if (req.method === 'POST' && pathname === '/api/rooms/reset') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      clearRoomTimers(room);
+      room.round = 1;
+      room.usedLetters = [];
+      room.history = [];
+      room.phase = 'lobby';
+      room.currentLetter = '';
+      for (const p of room.players) p.score = 0;
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Short URL route: /malustop/:code serves index.html
+    if (req.method === 'GET' && /^\/malustop\/[A-Za-z0-9]{1,6}\/?$/.test(pathname)) {
+      return serveStatic(req, res, '/index.html');
+    }
+
+    // Fallback to static files
+    return serveStatic(req, res, pathname);
+  } catch (err) {
+    console.error('Server error:', err);
+    return sendJson(res, 500, { error: err.message || 'Erro interno' });
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  const ips = getLocalIPv4s();
+  console.log('\n========================================');
+  console.log('  🎉 MALU STOP - Servidor Online!');
+  console.log('========================================');
+  console.log(`  Neste PC:   http://localhost:${PORT}`);
+  for (const ip of ips) {
+    console.log(`  No celular: http://${ip.address}:${PORT}  (${ip.name})`);
+  }
+  console.log('========================================\n');
+});
