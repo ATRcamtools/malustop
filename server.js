@@ -72,6 +72,12 @@ function normalize(str) {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+function capitalizeWord(str) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
 function firstCharMatches(word, letter) {
   const n = normalize(word);
   const l = normalize(letter);
@@ -294,6 +300,7 @@ function startRoundDraw(room) {
   room.answers = {};
   room.validity = {};
   room.roundScores = {};
+  room.messages = []; // Apaga o chat ao iniciar a partida
   for (const p of room.players) {
     room.answers[p.id] = {};
     room.validity[p.id] = {};
@@ -335,7 +342,7 @@ function finishRound(room, stoppedByLabel, stoppedByPlayer = null) {
     if (!room.answers[p.id]) room.answers[p.id] = {};
     if (!room.validity[p.id]) room.validity[p.id] = {};
     for (const catId of room.settings.categories) {
-      const val = String(room.answers[p.id][catId] || '').trim();
+      const val = capitalizeWord(String(room.answers[p.id][catId] || '').trim());
       room.answers[p.id][catId] = val;
       room.validity[p.id][catId] =
         firstCharMatches(val, room.currentLetter) && normalize(val).length >= 2;
@@ -568,6 +575,24 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { playerId: player.id, room: serializeRoom(room) });
     }
 
+    // Live typing preview in chat
+    if (req.method === 'POST' && pathname === '/api/rooms/chat-typing') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      const player = room.players.find(p => p.id === body.playerId);
+      if (!player) return sendJson(res, 403, { error: 'Jogador inválido' });
+      const text = String(body.text || '').slice(0, 300);
+      broadcast(room, 'chat-typing', {
+        playerId: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        color: player.color,
+        text
+      });
+      return sendJson(res, 200, { ok: true });
+    }
+
     // Chat message in room
     if (req.method === 'POST' && pathname === '/api/rooms/chat') {
       const body = await readBody(req);
@@ -590,6 +615,13 @@ const server = http.createServer(async (req, res) => {
       };
       room.messages.push(msg);
       if (room.messages.length > 100) room.messages.shift();
+      broadcast(room, 'chat-typing', {
+        playerId: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        color: player.color,
+        text: ''
+      });
       broadcast(room, 'chat', msg);
       return sendJson(res, 201, { ok: true, msg });
     }
@@ -731,24 +763,30 @@ const server = http.createServer(async (req, res) => {
       if (room.phase !== 'review') return sendJson(res, 400, { error: 'Fora da conferência' });
 
       const actor = room.players.find(p => p.id === body.playerId);
-      const targetPlayerId = String(body.targetPlayerId || '');
-      const target = room.players.find(p => p.id === targetPlayerId);
       const catId = String(body.catId || '');
-      if (!room.validity[targetPlayerId]) room.validity[targetPlayerId] = {};
-      const currentRaw = (room.answers[targetPlayerId] && room.answers[targetPlayerId][catId]) || '';
-      if (!currentRaw.trim()) return sendJson(res, 200, { ok: true });
+      const ids = Array.isArray(body.targetPlayerIds) && body.targetPlayerIds.length > 0
+        ? body.targetPlayerIds.map(String)
+        : [String(body.targetPlayerId || '')];
 
-      const nextValid = !room.validity[targetPlayerId][catId];
-      room.validity[targetPlayerId][catId] = nextValid;
+      const refId = ids[0];
+      const refRaw = (room.answers[refId] && room.answers[refId][catId]) || '';
+      if (!refRaw.trim()) return sendJson(res, 200, { ok: true });
+
+      const nextValid = !(room.validity[refId] && room.validity[refId][catId]);
+      for (const tid of ids) {
+        if (!room.validity[tid]) room.validity[tid] = {};
+        if (((room.answers[tid] && room.answers[tid][catId]) || '').trim()) {
+          room.validity[tid][catId] = nextValid;
+        }
+      }
       // Reset OKs when someone changes validity so everyone confirms the updated score
       room.reviewOkIds = [];
       const actorName = actor ? actor.name : 'Alguém';
-      const targetName = target ? target.name : '';
       room.lastEventToast = {
         id: Date.now() + '-' + Math.random(),
         text: nextValid
-          ? `${actorName} aceitou "${currentRaw}" (${targetName})`
-          : `${actorName} marcou "Não vale" em "${currentRaw}" (${targetName})`
+          ? `${actorName} aceitou "${refRaw}"`
+          : `${actorName} marcou "Não vale" em "${refRaw}"`
       };
       broadcast(room, 'state');
       return sendJson(res, 200, { ok: true });

@@ -411,18 +411,25 @@
       flex: 1;
       min-width: 0;
       height: 46px;
-      padding: 8px 13px;
+      padding: 8px 12px;
       border-radius: 14px;
-      border: 2px dashed rgba(255, 255, 255, .22);
-      background: rgba(8, 5, 30, .5);
+      border: 2px solid transparent;
+      background: transparent;
       font-family: var(--display);
       font-weight: 600;
       font-size: 19px;
       color: #fff;
       outline: none;
-      transition: border-color .2s, box-shadow .3s var(--out);
+      transition: border-color .2s, background .2s, box-shadow .3s var(--out);
     }
-    .name-input:focus { border-style: solid; border-color: var(--pc, #7C5CFF); box-shadow: 0 0 0 4px rgba(255, 255, 255, .08); }
+    .name-input:hover {
+      background: rgba(255, 255, 255, .05);
+    }
+    .name-input:focus {
+      border-color: var(--pc, #7C5CFF);
+      background: rgba(8, 5, 30, .62);
+      box-shadow: 0 0 0 4px rgba(255, 255, 255, .08);
+    }
     .you-tag { font-family: var(--display); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; background: rgba(255, 201, 60, .18); color: var(--yellow); flex-shrink: 0; }
     .pts { font-family: var(--display); font-weight: 600; font-size: 15px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .1); white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
@@ -596,11 +603,23 @@
       justify-content: center;
       font-family: var(--display);
       font-weight: 700;
-      font-size: clamp(110px, 34vw, 146px);
-      line-height: 1;
+      font-size: clamp(118px, 36vw, 154px);
+      line-height: 0.92;
       color: #fff;
       text-shadow: 0 8px 0 rgba(0, 0, 0, .25), 0 0 30px rgba(255, 193, 217, .35);
       user-select: none;
+      transition: opacity .5s var(--out), transform .55s var(--spring), filter .4s;
+    }
+    .slot-wrap.landed .slot-cell:not(.slot-winner) {
+      opacity: 0 !important;
+      transform: scale(.65);
+      filter: blur(4px);
+    }
+    .slot-wrap.landed .slot-cell.slot-winner {
+      opacity: 1 !important;
+      transform: scale(1.16);
+      color: #FEF08A;
+      text-shadow: 0 8px 0 rgba(0, 0, 0, .25), 0 0 38px rgba(254, 240, 138, .85);
     }
     .slot-wrap.landed .slot-box {
       border-color: transparent;
@@ -881,9 +900,14 @@
     .chat-launch-btn {
       margin-top: 12px;
       width: 100%;
-      min-height: 46px;
-      font-size: 16px;
-      letter-spacing: .04em;
+      min-height: 54px;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      border-radius: 18px;
+      --bg-btn: linear-gradient(135deg, #FF5EA0 0%, #C24BFF 52%, #7C5CFF 100%);
+      --sh-btn: #5E1FA3;
+      --glow-btn: rgba(255, 77, 141, .68);
     }
     .chat-badge {
       display: inline-grid;
@@ -1017,8 +1041,43 @@
       color: #fff;
     }
     .chat-msg-text.big-emoji {
-      font-size: 38px;
+      font-size: 46px;
       line-height: 1.1;
+      display: inline-block;
+      animation: emojiFloat 1.9s var(--inout) infinite;
+    }
+    @keyframes emojiFloat {
+      0%, 100% { transform: scale(1) rotate(0); }
+      35% { transform: scale(1.12) rotate(-6deg); }
+      70% { transform: scale(1.06) rotate(6deg); }
+    }
+    .chat-emoji-drawer button span {
+      display: inline-block;
+      animation: emojiPulse 2.4s var(--inout) infinite;
+    }
+    @keyframes emojiPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.13); }
+    }
+    .chat-live-typing {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .chat-typing-bubble {
+      border-style: dashed !important;
+      border-color: var(--pc, #C4B5FD) !important;
+      background: rgba(124, 92, 255, .14) !important;
+    }
+    .chat-typing-tag {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--pc, #C4B5FD);
+      margin-right: 5px;
+      animation: glowPulse .8s var(--inout) infinite alternate;
     }
     .chat-msg-time {
       font-size: 10px;
@@ -1412,16 +1471,17 @@
     <div class="chat-head">
       <span class="chat-head-title">CHAT!</span>
       <div class="chat-head-actions">
-        <button id="btn-chat-emojis" class="chat-icon-btn" type="button" title="Emojis">😊</button>
         <button id="btn-chat-close" class="chat-icon-btn" type="button" title="Fechar">✕</button>
       </div>
     </div>
     <div id="chat-body" class="chat-body">
       <div class="chat-empty">Mande uma mensagem ou emoji! 💬</div>
     </div>
+    <div id="chat-live-typing" class="chat-live-typing hidden" style="padding: 0 16px 8px;"></div>
     <div id="chat-emoji-drawer" class="chat-emoji-drawer hidden"></div>
     <form id="chat-form" class="chat-foot" autocomplete="off">
       <input id="chat-input" class="chat-input" type="text" maxlength="300" placeholder="Escreva uma mensagem..." />
+      <button id="btn-chat-emojis" class="chat-icon-btn" type="button" title="Emojis" style="flex-shrink:0; border-radius:50%; width:46px; height:46px;">😊</button>
       <button id="btn-chat-send" class="chat-send-btn" type="submit" title="Enviar">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M22 2L11 13" />
@@ -1492,6 +1552,11 @@
 
     function normalize(str) {
       return String(str || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+    function capitalizeWord(str) {
+      const s = String(str || '').trim();
+      if (!s) return '';
+      return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
     }
     function firstCharMatches(word, letter) {
       const n = normalize(word);
@@ -1737,6 +1802,55 @@
       es.addEventListener('chat', evt => {
         try { appendChatMessage(JSON.parse(evt.data), true); } catch (err) { console.error(err); }
       });
+      es.addEventListener('chat-typing', evt => {
+        try { updateLiveTyping(JSON.parse(evt.data)); } catch (err) { console.error(err); }
+      });
+    }
+
+    const typingMap = new Map();
+    function updateLiveTyping(data) {
+      if (!data || !data.playerId || data.playerId === state.playerId) return;
+      if (!data.text || !data.text.trim()) {
+        typingMap.delete(data.playerId);
+      } else {
+        typingMap.set(data.playerId, { ...data, at: Date.now() });
+      }
+      renderLiveTyping();
+    }
+    function renderLiveTyping() {
+      const box = el('chat-live-typing');
+      if (!box) return;
+      if (typingMap.size === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.innerHTML = '';
+      typingMap.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'chat-msg';
+        div.style.setProperty('--pc', t.color || '#7C5CFF');
+        div.innerHTML = `
+          <div class="avatar sm" style="--pc:${t.color || '#7C5CFF'}">${escapeHtml(t.avatar || '😊')}</div>
+          <div class="chat-bubble chat-typing-bubble">
+            <div class="chat-msg-name"><span class="chat-typing-tag"></span>${escapeHtml(t.name || '')}</div>
+            <div class="chat-msg-text">${escapeHtml(t.text)}</div>
+          </div>
+        `;
+        box.appendChild(div);
+      });
+      const body = el('chat-body');
+      body.scrollTop = body.scrollHeight;
+    }
+    function clearChatUI() {
+      state.chatMsgIds.clear();
+      typingMap.clear();
+      state.chatUnread = 0;
+      updateChatBadge();
+      const body = el('chat-body');
+      if (body) body.innerHTML = '<div class="chat-empty">Mande uma mensagem ou emoji! 💬</div>';
+      renderLiveTyping();
     }
 
     function isOnlyEmojis(str) {
@@ -1804,14 +1918,19 @@
       const drawer = el('chat-emoji-drawer');
       if (drawer.dataset.built) return;
       drawer.innerHTML = '';
-      CHAT_EMOJIS.forEach(em => {
+      CHAT_EMOJIS.forEach((em, idx) => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.textContent = em;
-        b.addEventListener('click', () => {
-          const inp = el('chat-input');
-          inp.value += em;
-          inp.focus();
+        b.innerHTML = `<span style="animation-delay:${(idx % 6) * 0.2}s">${em}</span>`;
+        b.addEventListener('click', async () => {
+          if (!state.room) return;
+          drawer.classList.add('hidden');
+          el('btn-chat-emojis').classList.remove('active');
+          try {
+            await api('/api/rooms/chat', { code: state.room.code, playerId: state.playerId, text: em });
+          } catch (err) {
+            toast(err.message);
+          }
         });
         drawer.appendChild(b);
       });
@@ -1870,6 +1989,8 @@
       } else if (room.phase === 'drawing') {
         showView('drawing');
         if (prevPhase !== 'drawing') {
+          clearChatUI();
+          closeChatModal();
           state.lastReviewCatKey = '';
           state.summaryKey = '';
           state.confettiPlayedKey = '';
@@ -2149,11 +2270,16 @@
         prev = pick;
       }
 
-      const cellH = wrap.getBoundingClientRect().height || 240;
-      track.innerHTML = strip.map(L => `<div class="slot-cell" style="height:${cellH}px;">${L}</div>`).join('');
+      const boxSize = wrap.getBoundingClientRect().height || 240;
+      const cellH = Math.round(boxSize * 0.56); // letras maiores e bem juntinhas!
+      const padTop = (boxSize - cellH) / 2;
+      // Coloca 1 letra antes da vencedora para centralizar bem e dar suspense
+      const lead = pool.filter(l => l !== target)[0] || target;
+      const fullStrip = [lead, ...strip]; // índice 1 = target
+      track.innerHTML = fullStrip.map((L, i) => `<div class="slot-cell${i === 1 ? ' slot-winner' : ''}" style="height:${cellH}px;">${L}</div>`).join('');
 
-      const startY = -(totalItems - 1) * cellH;
-      const endY = 0;
+      const startY = -(fullStrip.length - 1) * cellH + padTop;
+      const endY = -1 * cellH + padTop;
 
       const land = () => {
         track.style.transform = `translate3d(0, ${endY}px, 0)`;
@@ -2235,6 +2361,14 @@
         grid.appendChild(q);
         const input = q.querySelector('input');
         input.addEventListener('input', () => {
+          if (input.value.length > 0) {
+            const pos = input.selectionStart;
+            const formatted = input.value.charAt(0).toUpperCase() + input.value.slice(1);
+            if (formatted !== input.value) {
+              input.value = formatted;
+              try { input.setSelectionRange(pos, pos); } catch {}
+            }
+          }
           state.localAnswers[catId] = input.value;
           updateQState(q, input.value, letter);
           updateMyFilled(room);
@@ -2469,59 +2603,93 @@
         }
       }
 
-      room.players.forEach((p, idx) => {
+      // Agrupa respostas iguais (normalizadas) no MESMO card!
+      const groups = [];
+      const byKey = new Map();
+      room.players.forEach(p => {
         const d = (details[catId] && details[catId][p.id]) || { text: '', valid: false, pts: 0, duplicate: false, sole: false };
-        let node = state.ansNodes[p.id];
+        const cleanText = d.text ? capitalizeWord(d.text) : '';
+        const normKey = cleanText ? normalize(cleanText) : `__empty_${p.id}`;
+        if (!cleanText) {
+          groups.push({ key: normKey, text: '', players: [p], valid: false, pts: 0, sole: false, duplicate: false });
+          return;
+        }
+        const gKey = `${normKey}__${d.valid ? 'v' : 'i'}`;
+        if (byKey.has(gKey)) {
+          const g = byKey.get(gKey);
+          g.players.push(p);
+          if (d.pts > g.pts) g.pts = d.pts;
+          g.duplicate = g.players.length > 1;
+        } else {
+          const g = {
+            key: gKey,
+            text: cleanText,
+            players: [p],
+            valid: d.valid,
+            pts: d.pts,
+            sole: d.sole,
+            duplicate: d.duplicate
+          };
+          byKey.set(gKey, g);
+          groups.push(g);
+        }
+      });
+
+      const activeKeys = new Set();
+      groups.forEach((g, idx) => {
+        activeKeys.add(g.key);
+        let node = state.ansNodes[g.key];
         const fresh = !node;
-        const delay = 260 + idx * 110;
+        const delay = 220 + idx * 95;
         if (fresh) {
           node = document.createElement('div');
           node.className = 'ans';
           node.innerHTML = `
             <div class="ans-body">
               <div class="ans-word"></div>
-              <div class="ans-meta">
-                <span class="capsule"><span class="e"></span><span class="cn"></span></span>
-                <span class="score-badge"></span>
-              </div>
+              <div class="ans-meta"></div>
               <span class="stamp">Não vale</span>
             </div>
             <div class="ans-act"></div>`;
           ansBox.appendChild(node);
-          state.ansNodes[p.id] = node;
+          state.ansNodes[g.key] = node;
           enter(node, delay, { from: 'translateY(22px) scale(.94)' });
         }
 
-        node.style.setProperty('--pc', p.color || '#7C5CFF');
-        node.querySelector('.e').textContent = p.avatar;
-        node.querySelector('.cn').textContent = p.name;
+        const primaryColor = (g.players[0] && g.players[0].color) || '#7C5CFF';
+        node.style.setProperty('--pc', primaryColor);
         const word = node.querySelector('.ans-word');
-        if (d.text) { word.textContent = d.text; word.classList.remove('empty'); }
+        if (g.text) { word.textContent = g.text; word.classList.remove('empty'); }
         else { word.textContent = 'em branco'; word.classList.add('empty'); }
 
-        const invalid = !!d.text && !d.valid;
+        const meta = node.querySelector('.ans-meta');
+        const capsulesHtml = g.players.map(p =>
+          `<span class="capsule" style="--pc:${p.color || '#7C5CFF'}"><span class="e">${escapeHtml(p.avatar)}</span><span class="cn">${escapeHtml(p.name)}</span></span>`
+        ).join('');
+        const ptsTxt = g.pts === 15 ? '+15 · Única!' : g.pts === 10 ? '+10 pts' : g.pts === 5 ? '+5 · Igual' : '0 pts';
+        meta.innerHTML = `${capsulesHtml}<span class="score-badge sb-${g.pts}">${ptsTxt}</span>`;
+
+        const invalid = !!g.text && !g.valid;
         node.classList.toggle('invalid', invalid);
-        node.classList.toggle('sole', d.pts === 15);
-        const prev = state.prevAns[p.id];
+        node.classList.toggle('sole', g.pts === 15);
+        const prev = state.prevAns[g.key];
 
         const stamp = node.querySelector('.stamp');
         if (invalid && (!prev || !prev.invalid)) {
-          stamp.style.animationDelay = fresh ? `${delay + 350}ms` : '0ms';
+          stamp.style.animationDelay = fresh ? `${delay + 300}ms` : '0ms';
           stamp.classList.remove('hit'); void stamp.offsetWidth; stamp.classList.add('hit');
           if (!fresh) { vibrate(30); tone(180, 0.12, 0.08, 'sawtooth'); }
         }
 
-        const badge = node.querySelector('.score-badge');
-        badge.className = 'score-badge sb-' + d.pts;
-        badge.textContent = d.pts === 15 ? '+15 · Única!' : d.pts === 10 ? '+10 pts' : d.pts === 5 ? '+5 · Igual' : '0 pts';
-        if (fresh && d.pts > 0 && !reduceMotion) {
-          badge.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 520, delay: delay + 300, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' });
-        } else if (prev && prev.pts !== d.pts) {
+        const badge = meta.querySelector('.score-badge');
+        if (fresh && g.pts > 0 && !reduceMotion) {
+          badge.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 520, delay: delay + 260, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' });
+        } else if (prev && prev.pts !== g.pts) {
           bump(badge);
         }
 
         const act = node.querySelector('.ans-act');
-        const mode = !d.text ? 'none' : d.valid ? 'nv' : 'ok';
+        const mode = !g.text ? 'none' : g.valid ? 'nv' : 'ok';
         if (act.dataset.mode !== mode) {
           act.dataset.mode = mode;
           if (mode === 'none') act.innerHTML = '';
@@ -2532,12 +2700,25 @@
             b.addEventListener('click', () => {
               vibrate(20);
               b.disabled = true;
-              api('/api/rooms/toggle-valid', { code: room.code, playerId: state.playerId, targetPlayerId: p.id, catId })
-                .catch(() => { b.disabled = false; });
+              api('/api/rooms/toggle-valid', {
+                code: room.code,
+                playerId: state.playerId,
+                targetPlayerIds: g.players.map(pl => pl.id),
+                catId
+              }).catch(() => { b.disabled = false; });
             });
           }
         }
-        state.prevAns[p.id] = { invalid, pts: d.pts };
+        state.prevAns[g.key] = { invalid, pts: g.pts };
+      });
+
+      // Remove cards obsoletos após agrupar/desagrupar
+      Object.keys(state.ansNodes).forEach(k => {
+        if (!activeKeys.has(k)) {
+          state.ansNodes[k].remove();
+          delete state.ansNodes[k];
+          delete state.prevAns[k];
+        }
       });
 
       renderOkBar(room, rs);
@@ -2967,6 +3148,20 @@
       const open = d.classList.toggle('hidden');
       el('btn-chat-emojis').classList.toggle('active', !open);
     });
+    let chatTypingTimer = null;
+    el('chat-input').addEventListener('input', () => {
+      if (!state.room) return;
+      clearTimeout(chatTypingTimer);
+      const val = el('chat-input').value;
+      chatTypingTimer = setTimeout(() => {
+        api('/api/rooms/chat-typing', {
+          code: state.room.code,
+          playerId: state.playerId,
+          text: val
+        }).catch(() => {});
+      }, 110);
+    });
+
     el('chat-form').addEventListener('submit', async e => {
       e.preventDefault();
       if (!state.room) return;
@@ -2974,6 +3169,7 @@
       const text = inp.value.trim();
       if (!text) return;
       inp.value = '';
+      clearTimeout(chatTypingTimer);
       el('chat-emoji-drawer').classList.add('hidden');
       el('btn-chat-emojis').classList.remove('active');
       try {
