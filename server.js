@@ -116,6 +116,7 @@ function createRoom(code, hostPlayer) {
     currentLetter: '',
     roundEndsAt: null,
     stoppedBy: null,
+    stoppedByPlayer: null,
     players: [hostPlayer],
     answers: {},
     validity: {},
@@ -196,10 +197,12 @@ function serializeRoom(room) {
     settings: room.settings,
     categoriesCatalog: getAllCategories(room),
     currentLetter: room.currentLetter,
+    drawPool: room.drawPool || [],
     usedLetters: room.usedLetters,
     roundEndsAt: room.roundEndsAt,
     serverNow: Date.now(),
     stoppedBy: room.stoppedBy,
+    stoppedByPlayer: room.stoppedByPlayer || null,
     players: room.players.map(p => ({
       id: p.id,
       name: p.name,
@@ -279,10 +282,12 @@ function startRoundDraw(room) {
     pool = [...base];
   }
   const letter = pool[Math.floor(Math.random() * pool.length)];
+  room.drawPool = [...pool]; // letras que podiam cair (para a roleta no cliente)
   room.currentLetter = letter;
   room.usedLetters.push(letter);
   room.phase = 'drawing';
   room.stoppedBy = null;
+  room.stoppedByPlayer = null;
   room.roundEndsAt = null;
   room.answers = {};
   room.validity = {};
@@ -294,7 +299,7 @@ function startRoundDraw(room) {
 
   broadcast(room, 'state');
 
-  // After 2.3s roulette animation, start playing
+  // Após a roleta (~5s de giro + revelação), começa a rodada
   room.drawTimeoutId = setTimeout(() => {
     room.phase = 'playing';
     if (room.settings.timeLimit > 0) {
@@ -308,14 +313,15 @@ function startRoundDraw(room) {
       room.roundEndsAt = null;
     }
     broadcast(room, 'state');
-  }, 2300);
+  }, 6200);
 }
 
-function finishRound(room, stoppedByLabel) {
+function finishRound(room, stoppedByLabel, stoppedByPlayer = null) {
   if (room.phase !== 'playing') return;
   clearRoomTimers(room);
   room.phase = 'review';
   room.stoppedBy = stoppedByLabel;
+  room.stoppedByPlayer = stoppedByPlayer;
   room.roundEndsAt = null;
   room.reviewCatIndex = 0;
   room.reviewSubPhase = 'category';
@@ -426,6 +432,7 @@ function serveStatic(req, res, pathname) {
       '.css': 'text/css; charset=utf-8',
       '.svg': 'image/svg+xml',
       '.png': 'image/png',
+      '.mp3': 'audio/mpeg',
       '.json': 'application/json'
     };
     res.writeHead(200, {
@@ -651,25 +658,40 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Call STOP!
+    // Call STOP! (só permite se TODOS os campos estiverem preenchidos com pelo menos 2 letras)
     if (req.method === 'POST' && pathname === '/api/rooms/stop') {
       const body = await readBody(req);
       const room = rooms.get(sanitizeRoomCode(body.code));
       if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
       const player = room.players.find(p => p.id === body.playerId);
       if (!player) return sendJson(res, 403, { error: 'Jogador inválido' });
+      if (room.phase !== 'playing') return sendJson(res, 200, { ok: true });
 
-      // Save caller's final answers first
-      if (room.phase === 'playing' && body.answers) {
-        if (!room.answers[player.id]) room.answers[player.id] = {};
-        for (const catId of room.settings.categories) {
-          if (typeof body.answers[catId] === 'string') {
-            room.answers[player.id][catId] = body.answers[catId].slice(0, 60);
-          }
+      const incoming = body.answers || {};
+      const missing = [];
+      for (const catId of room.settings.categories) {
+        const val = String(incoming[catId] || '').trim();
+        if (normalize(val).length < 2) {
+          missing.push(catId);
         }
       }
+      if (missing.length > 0) {
+        return sendJson(res, 400, {
+          error: `Preencha todos os campos com pelo menos 2 letras para dar STOP! (faltam ${missing.length})`
+        });
+      }
 
-      finishRound(room, `${player.avatar} ${player.name}`);
+      if (!room.answers[player.id]) room.answers[player.id] = {};
+      for (const catId of room.settings.categories) {
+        room.answers[player.id][catId] = String(incoming[catId] || '').trim().slice(0, 60);
+      }
+
+      finishRound(room, `${player.avatar} ${player.name}`, {
+        id: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        color: player.color
+      });
       return sendJson(res, 200, { ok: true });
     }
 
