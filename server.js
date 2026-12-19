@@ -125,6 +125,7 @@ function createRoom(code, hostPlayer) {
     reviewSubPhase: 'category', // 'category' | 'summary'
     reviewOkIds: [],
     lastEventToast: null,
+    messages: [],
     history: [],
     timerId: null,
     drawTimeoutId: null,
@@ -213,6 +214,7 @@ function serializeRoom(room) {
       filledCount: countValidDraft(room, p.id)
     })),
     review,
+    messages: (room.messages || []).slice(-100),
     reviewState: room.phase === 'review' ? {
       subPhase: room.reviewSubPhase,
       catIndex: room.reviewCatIndex,
@@ -564,6 +566,32 @@ const server = http.createServer(async (req, res) => {
 
       broadcast(room, 'state');
       return sendJson(res, 200, { playerId: player.id, room: serializeRoom(room) });
+    }
+
+    // Chat message in room
+    if (req.method === 'POST' && pathname === '/api/rooms/chat') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      const player = room.players.find(p => p.id === body.playerId);
+      if (!player) return sendJson(res, 403, { error: 'Jogador inválido' });
+      const text = String(body.text || '').trim().slice(0, 300);
+      if (!text) return sendJson(res, 400, { error: 'Mensagem vazia' });
+
+      if (!room.messages) room.messages = [];
+      const msg = {
+        id: crypto.randomUUID(),
+        playerId: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        color: player.color,
+        text,
+        ts: Date.now()
+      };
+      room.messages.push(msg);
+      if (room.messages.length > 100) room.messages.shift();
+      broadcast(room, 'chat', msg);
+      return sendJson(res, 201, { ok: true, msg });
     }
 
     // Update player profile (name / avatar) from lobby
