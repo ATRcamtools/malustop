@@ -869,18 +869,17 @@
         </div>
 
         <!-- Console destacado da sala -->
-        <div class="card" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; background: linear-gradient(155deg, rgba(139, 92, 246, 0.22), rgba(22, 29, 58, 0.96)); border: 1.5px solid rgba(167, 139, 250, 0.55); box-shadow: 0 12px 32px rgba(139, 92, 246, 0.2);">
-          <input id="input-room" type="text" maxlength="6" placeholder="Nome da sala" style="text-transform: uppercase; font-size: 18px; padding: 14px 16px;" />
-          <div class="row" style="gap: 10px;">
-            <button id="btn-create" class="btn btn-primary" style="flex: 1; min-height: 48px;" type="button">Criar sala</button>
-            <button id="btn-join" class="btn btn-secondary" style="flex: 1; min-height: 48px;" type="button">Entrar com código</button>
+        <div id="room-console-card" class="card" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; background: linear-gradient(155deg, rgba(139, 92, 246, 0.22), rgba(22, 29, 58, 0.96)); border: 1.5px solid rgba(167, 139, 250, 0.55); box-shadow: 0 12px 32px rgba(139, 92, 246, 0.2);">
+          <div id="room-create-mode" style="display: flex; flex-direction: column; gap: 12px;">
+            <input id="input-room" type="text" maxlength="6" placeholder="Nome da sala" style="text-transform: uppercase; font-size: 18px; padding: 14px 16px;" />
+            <div class="row" style="gap: 10px;">
+              <button id="btn-create" class="btn btn-primary" style="flex: 1; min-height: 48px;" type="button">Criar sala</button>
+              <button id="btn-join" class="btn btn-secondary" style="flex: 1; min-height: 48px;" type="button">Entrar com código</button>
+            </div>
           </div>
+          <div id="room-active-mode" class="hidden" style="display: flex; flex-direction: column; gap: 12px;"></div>
           <div id="home-error" class="error-msg hidden" style="margin-top: 0;"></div>
         </div>
-      </div>
-
-      <div id="active-rooms-card" class="card hidden" style="margin-top: 14px;">
-        <div id="active-rooms-list"></div>
       </div>
     </section>
 
@@ -1170,27 +1169,25 @@
       try {
         const info = await api('/api/info');
         state.info = info;
-        const card = el('active-rooms-card');
-        const list = el('active-rooms-list');
+        const createMode = el('room-create-mode');
+        const activeMode = el('room-active-mode');
         if (info.activeRooms && info.activeRooms.length > 0) {
-          card.classList.remove('hidden');
-          list.innerHTML = '';
+          createMode.classList.add('hidden');
+          activeMode.classList.remove('hidden');
+          activeMode.innerHTML = '';
           info.activeRooms.forEach(r => {
-            const div = document.createElement('div');
-            div.className = 'room-card';
-            const status = r.phase === 'lobby' ? 'No lobby' : r.phase === 'playing' ? 'Jogando' : r.phase === 'drawing' ? 'Sorteando' : 'Conferindo';
-            div.innerHTML = `
-              <div>
-                <div style="font-weight:900; font-size:15px;">Sala ${escapeHtml(r.code)}</div>
-                <div style="font-size:12px; color:var(--muted);">${r.playerCount} jogador(es) · ${status}</div>
-              </div>
-              <button type="button" class="btn btn-primary" style="padding:9px 14px; font-size:13px;">Entrar</button>
+            const box = document.createElement('div');
+            box.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center;';
+            box.innerHTML = `
+              <div style="font-size:28px; font-weight:900; letter-spacing:0.06em; color:#fff;">${escapeHtml(r.code)}</div>
+              <button type="button" class="btn btn-primary btn-full" style="min-height:54px; font-size:17px;">Entrar</button>
             `;
-            div.querySelector('button').addEventListener('click', () => joinRoom(r.code));
-            list.appendChild(div);
+            box.querySelector('button').addEventListener('click', () => joinRoom(r.code));
+            activeMode.appendChild(box);
           });
         } else {
-          card.classList.add('hidden');
+          activeMode.classList.add('hidden');
+          createMode.classList.remove('hidden');
         }
       } catch {}
     }
