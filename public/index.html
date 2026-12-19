@@ -1404,10 +1404,6 @@
 
         <div class="actions">
           <button id="btn-next-round" class="btn btn-pink btn-xl" type="button">Próxima rodada 🎰</button>
-          <div class="row2">
-            <button id="btn-back-lobby" class="btn btn-glass btn-sm" type="button">Categorias</button>
-            <button id="btn-reset" class="btn btn-glass btn-sm" type="button">Zerar placar</button>
-          </div>
         </div>
       </div>
     </section>
@@ -2607,11 +2603,11 @@
       const groups = [];
       const byKey = new Map();
       room.players.forEach(p => {
-        const d = (details[catId] && details[catId][p.id]) || { text: '', valid: false, pts: 0, duplicate: false, sole: false };
+        const d = (details[catId] && details[catId][p.id]) || { text: '', valid: false, pts: 0, duplicate: false, sole: false, rejectedBy: [] };
         const cleanText = d.text ? capitalizeWord(d.text) : '';
         const normKey = cleanText ? normalize(cleanText) : `__empty_${p.id}`;
         if (!cleanText) {
-          groups.push({ key: normKey, text: '', players: [p], valid: false, pts: 0, sole: false, duplicate: false });
+          groups.push({ key: normKey, text: '', players: [p], valid: false, pts: 0, sole: false, duplicate: false, rejectedBy: [] });
           return;
         }
         const gKey = `${normKey}__${d.valid ? 'v' : 'i'}`;
@@ -2620,6 +2616,9 @@
           g.players.push(p);
           if (d.pts > g.pts) g.pts = d.pts;
           g.duplicate = g.players.length > 1;
+          (d.rejectedBy || []).forEach(r => {
+            if (!g.rejectedBy.some(x => x.id === r.id)) g.rejectedBy.push(r);
+          });
         } else {
           const g = {
             key: gKey,
@@ -2628,7 +2627,8 @@
             valid: d.valid,
             pts: d.pts,
             sole: d.sole,
-            duplicate: d.duplicate
+            duplicate: d.duplicate,
+            rejectedBy: [...(d.rejectedBy || [])]
           };
           byKey.set(gKey, g);
           groups.push(g);
@@ -2675,10 +2675,20 @@
         const prev = state.prevAns[g.key];
 
         const stamp = node.querySelector('.stamp');
-        if (invalid && (!prev || !prev.invalid)) {
-          stamp.style.animationDelay = fresh ? `${delay + 300}ms` : '0ms';
-          stamp.classList.remove('hit'); void stamp.offsetWidth; stamp.classList.add('hit');
-          if (!fresh) { vibrate(30); tone(180, 0.12, 0.08, 'sawtooth'); }
+        if (invalid) {
+          const iconsHtml = (g.rejectedBy || []).map(r =>
+            `<span title="${escapeHtml(r.name)}" style="display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:${r.color || '#FF4D8D'}; font-size:13px; margin-left:4px; vertical-align:middle; box-shadow:0 2px 6px rgba(0,0,0,.35);">${escapeHtml(r.avatar)}</span>`
+          ).join('');
+          stamp.innerHTML = `<span>Não vale</span>${iconsHtml}`;
+          stamp.style.display = 'inline-flex';
+          stamp.style.alignItems = 'center';
+          if (!prev || !prev.invalid) {
+            stamp.style.animationDelay = fresh ? `${delay + 300}ms` : '0ms';
+            stamp.classList.remove('hit'); void stamp.offsetWidth; stamp.classList.add('hit');
+            if (!fresh) { vibrate(30); tone(180, 0.12, 0.08, 'sawtooth'); }
+          }
+        } else {
+          stamp.style.display = 'none';
         }
 
         const badge = meta.querySelector('.score-badge');
@@ -2689,12 +2699,12 @@
         }
 
         const act = node.querySelector('.ans-act');
-        const mode = !g.text ? 'none' : g.valid ? 'nv' : 'ok';
+        const iRejected = (g.rejectedBy || []).some(r => r.id === state.playerId);
+        const mode = !g.text ? 'none' : iRejected ? 'done' : 'nv';
         if (act.dataset.mode !== mode) {
           act.dataset.mode = mode;
-          if (mode === 'none') act.innerHTML = '';
-          else if (mode === 'nv') act.innerHTML = '<button type="button" class="btn btn-red btn-sm">Não vale</button>';
-          else act.innerHTML = '<button type="button" class="btn btn-glass btn-sm">Vale ✓</button>';
+          if (mode === 'none' || mode === 'done') act.innerHTML = '';
+          else act.innerHTML = '<button type="button" class="btn btn-red btn-sm">Não vale</button>';
           const b = act.querySelector('button');
           if (b) {
             b.addEventListener('click', () => {
@@ -3123,14 +3133,6 @@
     el('btn-next-round').addEventListener('click', () => {
       if (!state.room) return;
       api('/api/rooms/next', { code: state.room.code }).catch(err => toast(err.message));
-    });
-    el('btn-back-lobby').addEventListener('click', () => {
-      if (!state.room) return;
-      api('/api/rooms/lobby', { code: state.room.code }).catch(err => toast(err.message));
-    });
-    el('btn-reset').addEventListener('click', () => {
-      if (!state.room) return;
-      api('/api/rooms/reset', { code: state.room.code }).catch(err => toast(err.message));
     });
     el('btn-play-again').addEventListener('click', () => {
       if (!state.room) return;

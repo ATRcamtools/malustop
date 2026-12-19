@@ -126,6 +126,7 @@ function createRoom(code, hostPlayer) {
     players: [hostPlayer],
     answers: {},
     validity: {},
+    rejectedBy: {},
     roundScores: {},
     reviewCatIndex: 0,
     reviewSubPhase: 'category', // 'category' | 'summary'
@@ -173,6 +174,7 @@ function computeReviewScores(room) {
     for (const p of room.players) {
       const raw = (room.answers[p.id] && room.answers[p.id][catId]) || '';
       const valid = !!(room.validity[p.id] && room.validity[p.id][catId]);
+      const rej = (room.rejectedBy && room.rejectedBy[catId] && room.rejectedBy[catId][p.id]) || [];
       let pts = 0;
       let duplicate = false;
       let sole = false;
@@ -183,7 +185,7 @@ function computeReviewScores(room) {
         pts = duplicate ? 5 : sole ? 15 : 10;
       }
       scores[p.id] += pts;
-      details[catId][p.id] = { text: raw, valid, pts, duplicate, sole };
+      details[catId][p.id] = { text: raw, valid, pts, duplicate, sole, rejectedBy: rej };
     }
   }
 
@@ -299,6 +301,7 @@ function startRoundDraw(room) {
   room.roundEndsAt = null;
   room.answers = {};
   room.validity = {};
+  room.rejectedBy = {};
   room.roundScores = {};
   room.messages = []; // Apaga o chat ao iniciar a partida
   for (const p of room.players) {
@@ -772,21 +775,33 @@ const server = http.createServer(async (req, res) => {
       const refRaw = (room.answers[refId] && room.answers[refId][catId]) || '';
       if (!refRaw.trim()) return sendJson(res, 200, { ok: true });
 
-      const nextValid = !(room.validity[refId] && room.validity[refId][catId]);
+      if (!room.rejectedBy) room.rejectedBy = {};
+      if (!room.rejectedBy[catId]) room.rejectedBy[catId] = {};
+
+      let newlyInvalidated = false;
       for (const tid of ids) {
         if (!room.validity[tid]) room.validity[tid] = {};
         if (((room.answers[tid] && room.answers[tid][catId]) || '').trim()) {
-          room.validity[tid][catId] = nextValid;
+          if (room.validity[tid][catId] !== false) newlyInvalidated = true;
+          room.validity[tid][catId] = false; // definitivo: não tem como desfazer!
+          if (!room.rejectedBy[catId][tid]) room.rejectedBy[catId][tid] = [];
+          if (actor && !room.rejectedBy[catId][tid].some(r => r.id === actor.id)) {
+            room.rejectedBy[catId][tid].push({
+              id: actor.id,
+              name: actor.name,
+              avatar: actor.avatar,
+              color: actor.color
+            });
+          }
         }
       }
-      // Reset OKs when someone changes validity so everyone confirms the updated score
-      room.reviewOkIds = [];
+      if (newlyInvalidated) {
+        room.reviewOkIds = [];
+      }
       const actorName = actor ? actor.name : 'Alguém';
       room.lastEventToast = {
         id: Date.now() + '-' + Math.random(),
-        text: nextValid
-          ? `${actorName} aceitou "${refRaw}"`
-          : `${actorName} marcou "Não vale" em "${refRaw}"`
+        text: `${actorName} marcou "Não vale" em "${refRaw}"`
       };
       broadcast(room, 'state');
       return sendJson(res, 200, { ok: true });
