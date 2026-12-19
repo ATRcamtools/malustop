@@ -45,7 +45,7 @@
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body { margin: 0; padding: 0; }
+    html, body { margin: 0; padding: 0; width: 100%; max-width: 100%; overflow-x: hidden; }
     body {
       font-family: var(--body);
       color: var(--ink);
@@ -93,17 +93,19 @@
     .app {
       position: relative;
       z-index: 1;
+      width: 100%;
       max-width: 900px;
       margin: 0 auto;
-      padding: 16px 16px calc(28px + var(--safe-b));
+      padding: 16px 14px calc(28px + var(--safe-b));
+      overflow-x: hidden;
     }
-    .view { animation: viewIn .6s var(--out) both; }
+    .view { animation: viewIn .6s var(--out) both; width: 100%; min-width: 0; }
     @keyframes viewIn {
       from { opacity: 0; transform: translateY(18px) scale(.985); }
       to { opacity: 1; transform: none; }
     }
     .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
     .stack { display: flex; flex-direction: column; gap: 12px; }
     .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 
@@ -289,23 +291,27 @@
       display: grid;
       align-content: center;
       gap: 16px;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
     }
-    .home .card { margin: 0; }
+    .home .card { margin: 0; min-width: 0; }
     @media (min-width: 760px) {
-      .home { grid-template-columns: 1.15fr 1fr; align-items: stretch; }
+      .home { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: stretch; }
       .home .card { display: flex; flex-direction: column; justify-content: center; }
     }
-    .emoji-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; margin-top: 14px; }
+    .emoji-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 14px; width: 100%; }
     .emoji-btn {
+      width: 100%;
+      min-width: 0;
       aspect-ratio: 1;
-      border-radius: 18px;
+      border-radius: 16px;
       border: 2px solid transparent;
       background: rgba(255, 255, 255, .06);
-      font-size: 26px;
+      font-size: clamp(20px, 6vw, 26px);
       display: grid;
       place-items: center;
       cursor: pointer;
+      padding: 0;
       transition: transform .3s var(--spring), background .2s, box-shadow .3s;
     }
     .emoji-btn:hover { transform: translateY(-3px) scale(1.06); background: rgba(255, 255, 255, .11); }
@@ -507,66 +513,131 @@
     @keyframes tilePop { 0% { transform: scale(.4) rotate(-20deg); } 60% { transform: scale(1.15) rotate(6deg); } 100% { transform: scale(1) rotate(0); } }
 
     /* =========================================================
-       ROLETA DE LETRAS
+       ROLETA VERTICAL (quadrado grande arredondado)
     ========================================================= */
-    .draw-stage { min-height: calc(100dvh - 110px); display: grid; place-items: center; text-align: center; padding: 10px 0 20px; }
-    .draw-kicker { font-family: var(--display); font-weight: 600; font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); margin-bottom: 22px; }
-    .wheel-wrap { position: relative; width: min(86vw, 400px); aspect-ratio: 1; margin: 0 auto; }
-    .wheel-glow { position: absolute; inset: -12%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 77, 141, .35), rgba(124, 92, 255, .2) 45%, transparent 70%); filter: blur(10px); animation: glowPulse 1.2s var(--inout) infinite alternate; }
-    @keyframes glowPulse { to { transform: scale(1.06); opacity: .7; } }
-    .wheel-disc { position: absolute; inset: 0; border-radius: 50%; will-change: transform; filter: drop-shadow(0 20px 40px rgba(0, 0, 0, .5)); }
-    .wheel-disc svg { width: 100%; height: 100%; display: block; }
-    .wheel-disc .seg-path { transition: filter .3s; }
-    .wheel-disc .seg-path.win { filter: brightness(1.35) saturate(1.2); }
-    .wheel-disc .seg-txt { font-family: var(--display); font-weight: 700; }
-    .wheel-rim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .wheel-rim .bulb { fill: #FFE9A8; animation: bulb .5s steps(1) infinite; }
-    .wheel-rim .bulb.alt { animation-delay: .25s; }
-    .wheel-wrap.slow .wheel-rim .bulb { animation-duration: 1s; }
-    .wheel-wrap.landed .wheel-rim .bulb { animation: bulbWin .18s steps(1) infinite; }
-    @keyframes bulb { 0% { fill: #FFE9A8; filter: drop-shadow(0 0 4px #FFD54A); } 50% { fill: rgba(255, 233, 168, .25); filter: none; } }
-    @keyframes bulbWin { 0% { fill: #fff; } 50% { fill: #FF4D8D; } }
-    .wheel-hub {
+    .draw-stage {
+      min-height: calc(100dvh - 110px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px 0 28px;
+      width: 100%;
+    }
+    .draw-kicker {
+      font-family: var(--display);
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: var(--ink3);
+      margin-bottom: 24px;
+    }
+    .slot-wrap {
+      position: relative;
+      width: min(76vw, 250px);
+      height: min(76vw, 250px);
+      margin: 0 auto;
+    }
+    .slot-glow {
       position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 31%;
-      aspect-ratio: 1;
-      transform: translate(-50%, -50%);
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      background: radial-gradient(circle at 35% 28%, #3B2A9A, #160E48 70%);
-      border: 4px solid rgba(255, 255, 255, .9);
-      box-shadow: 0 0 0 6px rgba(124, 92, 255, .45), 0 12px 30px rgba(0, 0, 0, .55), inset 0 -6px 14px rgba(0, 0, 0, .4);
+      inset: -14%;
+      border-radius: 48px;
+      background: radial-gradient(circle, rgba(255, 77, 141, .42), rgba(124, 92, 255, .28) 50%, transparent 74%);
+      filter: blur(18px);
+      animation: glowPulse 1.2s var(--inout) infinite alternate;
+      pointer-events: none;
+    }
+    @keyframes glowPulse { to { transform: scale(1.08); opacity: .65; } }
+    .slot-box {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 38px;
+      overflow: hidden;
+      border: 3px solid transparent;
+      background:
+        linear-gradient(180deg, #1E1352 0%, #2C1B75 50%, #1E1352 100%) padding-box,
+        linear-gradient(145deg, var(--violet), var(--pink) 55%, var(--yellow)) border-box;
+      box-shadow:
+        0 26px 60px -18px rgba(0, 0, 0, .75),
+        0 0 0 6px rgba(124, 92, 255, .18),
+        inset 0 2px 0 rgba(255, 255, 255, .22);
+      z-index: 1;
+    }
+    .slot-box::before,
+    .slot-box::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 26%;
+      z-index: 3;
+      pointer-events: none;
+    }
+    .slot-box::before {
+      top: 0;
+      background: linear-gradient(180deg, rgba(20, 12, 58, .92), rgba(20, 12, 58, 0));
+    }
+    .slot-box::after {
+      bottom: 0;
+      background: linear-gradient(0deg, rgba(20, 12, 58, .92), rgba(20, 12, 58, 0));
+    }
+    .slot-track {
+      position: relative;
+      width: 100%;
+      will-change: transform;
+    }
+    .slot-cell {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-family: var(--display);
       font-weight: 700;
-      font-size: clamp(42px, 12vw, 62px);
+      font-size: clamp(110px, 34vw, 146px);
+      line-height: 1;
       color: #fff;
-      z-index: 3;
+      text-shadow: 0 8px 0 rgba(0, 0, 0, .25), 0 0 30px rgba(255, 193, 217, .35);
+      user-select: none;
     }
-    .wheel-hub span { display: inline-block; }
-    .wheel-wrap.landed .wheel-hub { animation: hubWin .8s var(--spring); background: radial-gradient(circle at 35% 28%, #FF80B0, #7C5CFF 75%); }
-    @keyframes hubWin { 0% { transform: translate(-50%, -50%) scale(1); } 40% { transform: translate(-50%, -50%) scale(1.3); } 100% { transform: translate(-50%, -50%) scale(1.12); } }
-    .wheel-wrap.landed .wheel-hub { transform: translate(-50%, -50%) scale(1.12); }
-    .wheel-pointer {
+    .slot-wrap.landed .slot-box {
+      border-color: transparent;
+      background:
+        linear-gradient(155deg, #FF6BA4 0%, #9E4BFF 55%, #5C46FF 100%) padding-box,
+        linear-gradient(145deg, #FFE58A, #FF4D8D, #22D3A0) border-box;
+      animation: slotLand .75s var(--spring) both;
+      box-shadow:
+        0 28px 65px -16px rgba(255, 77, 141, .72),
+        0 0 0 8px rgba(255, 213, 74, .28),
+        inset 0 2px 0 rgba(255, 255, 255, .45);
+    }
+    .slot-wrap.landed .slot-box::before,
+    .slot-wrap.landed .slot-box::after {
+      opacity: 0;
+      transition: opacity .35s var(--out);
+    }
+    @keyframes slotLand {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.1); }
+      100% { transform: scale(1.03); }
+    }
+    .slot-burst {
       position: absolute;
-      left: 50%;
-      top: -4%;
-      width: 13%;
-      aspect-ratio: .8;
-      transform: translateX(-50%);
-      transform-origin: 50% 20%;
-      z-index: 4;
-      filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .5));
+      inset: 0;
+      border-radius: 38px;
+      border: 4px solid var(--yellow);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 2;
     }
-    .wheel-pointer svg { width: 100%; height: 100%; display: block; }
-    .wheel-pointer.flap { animation: flap .14s var(--out); }
-    @keyframes flap { 0% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-22deg); } 100% { transform: translateX(-50%) rotate(0); } }
-    .wheel-burst { position: absolute; inset: 0; border-radius: 50%; border: 4px solid var(--yellow); opacity: 0; pointer-events: none; z-index: 2; }
-    .wheel-burst.go { animation: burst 1s var(--out) forwards; }
-    @keyframes burst { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
-    .draw-caption { font-family: var(--display); font-weight: 500; font-size: 22px; margin-top: 30px; color: var(--ink2); min-height: 32px; }
+    .slot-burst.go { animation: slotBurst 1s var(--out) forwards; }
+    @keyframes slotBurst {
+      0% { transform: scale(.92); opacity: 1; }
+      100% { transform: scale(1.42); opacity: 0; }
+    }
+    .draw-caption { font-family: var(--display); font-weight: 500; font-size: 22px; margin-top: 28px; color: var(--ink2); min-height: 32px; }
     .draw-caption b { color: #fff; font-weight: 700; font-size: 28px; background: linear-gradient(90deg, #FFE58A, #FF8CB8); -webkit-background-clip: text; background-clip: text; color: transparent; }
     .draw-caption.reveal { animation: popIn .6s var(--spring); }
 
@@ -968,24 +1039,12 @@
       <div class="draw-stage">
         <div style="width: 100%;">
           <div id="draw-kicker" class="draw-kicker">Qual vai ser a letra?</div>
-          <div id="wheel-wrap" class="wheel-wrap">
-            <div class="wheel-glow"></div>
-            <div id="wheel-disc" class="wheel-disc"></div>
-            <svg id="wheel-rim" class="wheel-rim" viewBox="0 0 400 400"></svg>
-            <div id="wheel-burst" class="wheel-burst"></div>
-            <div class="wheel-hub"><span id="wheel-hub-letter">?</span></div>
-            <div id="wheel-pointer" class="wheel-pointer">
-              <svg viewBox="0 0 40 50">
-                <defs>
-                  <linearGradient id="ptrGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#FFE58A" />
-                    <stop offset="1" stop-color="#FFAE00" />
-                  </linearGradient>
-                </defs>
-                <path d="M20 48 L4 12 A16 16 0 1 1 36 12 Z" fill="url(#ptrGrad)" stroke="#fff" stroke-width="3" stroke-linejoin="round" />
-                <circle cx="20" cy="14" r="5" fill="#fff" />
-              </svg>
+          <div id="slot-wrap" class="slot-wrap">
+            <div class="slot-glow"></div>
+            <div class="slot-box">
+              <div id="slot-track" class="slot-track"></div>
             </div>
+            <div id="slot-burst" class="slot-burst"></div>
           </div>
           <div id="draw-msg" class="draw-caption">Segura a emoção...</div>
         </div>
@@ -1491,6 +1550,7 @@
         localStorage.setItem('malu_stop_custom_cats', JSON.stringify(saved));
       } catch {}
     }
+    const REMOVED_CATS = new Set(['profissao', 'parte do corpo', 'filme / desenho', 'musica / esporte']);
     let syncedLocalCustomOnce = false;
     function pushSavedLocalCustomCats(room) {
       if (syncedLocalCustomOnce || !room) return;
@@ -1498,9 +1558,11 @@
       try {
         const saved = JSON.parse(localStorage.getItem('malu_stop_custom_cats') || '[]');
         if (!Array.isArray(saved) || !saved.length) return;
+        const cleaned = saved.filter(l => l && !REMOVED_CATS.has(normalize(l)));
+        localStorage.setItem('malu_stop_custom_cats', JSON.stringify(cleaned));
         const existing = new Set((room.categoriesCatalog || []).map(c => normalize(c.label)));
-        saved.forEach(label => {
-          if (label && !existing.has(normalize(label))) {
+        cleaned.forEach(label => {
+          if (!existing.has(normalize(label))) {
             api('/api/rooms/settings', { code: room.code, addCustomCategory: label }).catch(() => {});
           }
         });
@@ -1573,8 +1635,7 @@
             row.innerHTML = `
               <button type="button" class="avatar avatar-edit" data-role="av" title="Trocar ícone"></button>
               <input class="name-input" data-role="name" maxlength="20" placeholder="Seu nome" autocomplete="off" />
-              <span class="you-tag">você</span>
-              <span class="pts" data-role="pts"></span>`;
+              <span class="you-tag">você</span>`;
             row.querySelector('[data-role=av]').addEventListener('click', openEmojiModal);
             const inp = row.querySelector('[data-role=name]');
             inp.addEventListener('input', () => {
@@ -1595,8 +1656,7 @@
           } else {
             row.innerHTML = `
               <div class="avatar" data-role="av"></div>
-              <div class="player-name" data-role="nm"></div>
-              <span class="pts" data-role="pts"></span>`;
+              <div class="player-name" data-role="nm"></div>`;
           }
           enter(row, idx * 60, { from: 'translateX(-18px) scale(.97)' });
         }
@@ -1618,7 +1678,6 @@
           const nm = row.querySelector('[data-role=nm]');
           if (nm.textContent !== p.name) nm.textContent = p.name;
         }
-        row.querySelector('[data-role=pts]').textContent = `${p.score} pts`;
 
         if (box.children[idx] !== row) box.insertBefore(row, box.children[idx] || null);
         if (fresh && idx === sorted.length - 1 && existing.size && !reduceMotion) bump(row.querySelector('[data-role=av]'));
@@ -1698,95 +1757,48 @@
     window.addEventListener('resize', () => document.querySelectorAll('.seg').forEach(positionThumb));
 
     /* =========================================================
-       ROLETA
+       ROLETA VERTICAL (quadrado grande, letras passando de cima para baixo)
     ========================================================= */
-    function buildWheelSVG(letters) {
-      const N = letters.length;
-      const a = 360 / N;
-      const cx = 200, cy = 200, R = 192;
-      const pt = (deg, r) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
-      const fontSize = N > 20 ? 25 : N > 14 ? 30 : 36;
-      let segs = '';
-      letters.forEach((L, i) => {
-        let color = WHEEL_COLORS[i % WHEEL_COLORS.length];
-        if (i === N - 1 && N % WHEEL_COLORS.length === 1) color = WHEEL_COLORS[2];
-        const s = i * a - a / 2;
-        const e = s + a;
-        const [x1, y1] = pt(s, R);
-        const [x2, y2] = pt(e, R);
-        const [tx, ty] = pt(i * a, R * 0.79);
-        segs += `<path class="seg-path" data-i="${i}" d="M${cx} ${cy} L${x1.toFixed(2)} ${y1.toFixed(2)} A${R} ${R} 0 ${a > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>`;
-        segs += `<text class="seg-txt" x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" fill="#fff" font-size="${fontSize}" text-anchor="middle" dominant-baseline="central" transform="rotate(${(i * a).toFixed(2)} ${tx.toFixed(2)} ${ty.toFixed(2)})" stroke="rgba(0,0,0,.28)" stroke-width="4" paint-order="stroke">${L}</text>`;
-      });
-      return `
-        <svg viewBox="0 0 400 400">
-          <defs>
-            <radialGradient id="wheelShine" cx="50%" cy="35%" r="65%">
-              <stop offset="0" stop-color="rgba(255,255,255,.28)"/>
-              <stop offset=".6" stop-color="rgba(255,255,255,0)"/>
-              <stop offset="1" stop-color="rgba(0,0,0,.25)"/>
-            </radialGradient>
-          </defs>
-          <circle cx="200" cy="200" r="199" fill="#1A1150"/>
-          ${segs}
-          <circle cx="200" cy="200" r="192" fill="url(#wheelShine)" pointer-events="none"/>
-          <circle cx="200" cy="200" r="194" fill="none" stroke="#fff" stroke-width="5"/>
-        </svg>`;
-    }
-    function buildRim() {
-      const rim = el('wheel-rim');
-      if (rim.dataset.built) return;
-      let html = '';
-      const n = 24;
-      for (let i = 0; i < n; i++) {
-        const ang = (i / n) * Math.PI * 2;
-        const x = 200 + 197 * Math.sin(ang);
-        const y = 200 - 197 * Math.cos(ang);
-        html += `<circle class="bulb${i % 2 ? ' alt' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5"/>`;
-      }
-      rim.innerHTML = html;
-      rim.dataset.built = '1';
-    }
-
     function startDrawAnim(room) {
       clearClientTimers();
-      buildRim();
       const target = room.currentLetter;
       let pool = (room.drawPool && room.drawPool.length) ? [...room.drawPool] : [...ALL_LETTERS];
       if (!pool.includes(target)) pool.push(target);
-      pool.sort();
 
-      const N = pool.length;
-      const a = 360 / N;
-      const t = pool.indexOf(target);
-      const wrap = el('wheel-wrap');
-      const disc = el('wheel-disc');
-      const hub = el('wheel-hub-letter');
-      const ptr = el('wheel-pointer');
+      const wrap = el('slot-wrap');
+      const track = el('slot-track');
+      const burst = el('slot-burst');
       const msg = el('draw-msg');
-      const burst = el('wheel-burst');
 
-      disc.innerHTML = buildWheelSVG(pool);
-      wrap.classList.remove('landed', 'slow');
+      wrap.classList.remove('landed');
       burst.classList.remove('go');
       msg.classList.remove('reveal');
-      msg.textContent = `${N} letras na roleta...`;
       el('draw-kicker').textContent = 'Qual vai ser a letra?';
-      hub.textContent = '?';
+      msg.textContent = 'Segura a emoção...';
 
-      // Para no segmento sorteado, mas fora do centro (dá aquele "quase!")
-      const jitter = (Math.random() - 0.5) * a * 0.7;
-      const finalRot = 360 * 6 + (360 - t * a) + jitter;
-      const overshoot = a * (0.35 + Math.random() * 0.35);
-      const T1 = 4300;
-      const T2 = 750;
+      // Monta a tira vertical com ~36 letras (a letra sorteada fica no topo final = índice 0)
+      // Animar de baixo (índice final) para cima (índice 0) faz as letras passarem de CIMA para BAIXO!
+      const totalItems = 36;
+      const strip = [target];
+      let prev = target;
+      for (let i = 1; i < totalItems; i++) {
+        let pick = pool[Math.floor(Math.random() * pool.length)];
+        if (pool.length > 1) {
+          while (pick === prev) pick = pool[Math.floor(Math.random() * pool.length)];
+        }
+        strip.push(pick);
+        prev = pick;
+      }
+
+      const cellH = wrap.getBoundingClientRect().height || 240;
+      track.innerHTML = strip.map(L => `<div class="slot-cell" style="height:${cellH}px;">${L}</div>`).join('');
+
+      const startY = -(totalItems - 1) * cellH;
+      const endY = 0;
 
       const land = () => {
-        disc.style.transform = `rotate(${finalRot}deg)`;
-        hub.textContent = target;
+        track.style.transform = `translate3d(0, ${endY}px, 0)`;
         wrap.classList.add('landed');
-        const win = disc.querySelector(`.seg-path[data-i="${t}"]`);
-        if (win) win.classList.add('win');
         void burst.offsetWidth;
         burst.classList.add('go');
         el('draw-kicker').textContent = 'A letra é...';
@@ -1798,44 +1810,43 @@
 
       if (reduceMotion) { land(); return; }
 
-      let lastIdx = null;
-      let lastTickAt = 0;
+      // Fase 1 (0 -> 2.7s): bem rápido e contínuo
+      // Fase 2 (2.7 -> 4.9s = últimos ~2.2s): desaceleração super suave (easeOutQuint) até a letra certa!
+      const duration = 4900;
       const start = performance.now();
+      let lastIdx = totalItems - 1;
+      let lastTickAt = 0;
+
+      function easeOutQuint(t) {
+        return 1 - Math.pow(1 - t, 5);
+      }
+
       const frame = now => {
         const dt = now - start;
-        let rot;
-        if (dt < T1) {
-          const p = dt / T1;
-          rot = (finalRot + overshoot) * (1 - Math.pow(1 - p, 4));
-        } else if (dt < T1 + T2) {
-          const p = (dt - T1) / T2;
-          const e = 1 - Math.pow(1 - p, 3);
-          rot = finalRot + overshoot - overshoot * e;
-        } else {
-          rot = finalRot;
-        }
-        disc.style.transform = `rotate(${rot}deg)`;
+        const p = Math.min(1, dt / duration);
+        const eased = easeOutQuint(p);
+        const y = startY + (endY - startY) * eased;
+        track.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
 
-        if (dt > T1 * 0.55) wrap.classList.add('slow');
-        if (dt > T1 * 0.7) msg.textContent = 'Vai... vai...';
+        if (p > 0.55) msg.textContent = 'Vai... vai...';
 
-        const angUnderPointer = ((-rot % 360) + 360) % 360;
-        const idx = Math.round(angUnderPointer / a) % N;
-        if (idx !== lastIdx) {
-          hub.textContent = pool[idx];
-          if (lastIdx !== null && now - lastTickAt > 40) {
+        const curIdx = Math.round(Math.abs(y) / cellH);
+        if (curIdx !== lastIdx) {
+          if (now - lastTickAt > 45) {
             lastTickAt = now;
             playTick();
-            ptr.classList.remove('flap');
-            void ptr.offsetWidth;
-            ptr.classList.add('flap');
           }
-          lastIdx = idx;
+          lastIdx = curIdx;
         }
 
-        if (dt < T1 + T2) state.drawRaf = requestAnimationFrame(frame);
-        else { state.drawRaf = null; land(); }
+        if (p < 1) {
+          state.drawRaf = requestAnimationFrame(frame);
+        } else {
+          state.drawRaf = null;
+          land();
+        }
       };
+      track.style.transform = `translate3d(0, ${startY}px, 0)`;
       state.drawRaf = requestAnimationFrame(frame);
     }
 
