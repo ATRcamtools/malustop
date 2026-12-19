@@ -745,8 +745,45 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Short URL route: /malustop/:code serves index.html
+    // Shorten URL via free is.gd / tinyurl API (server-side to avoid CORS)
+    if (req.method === 'GET' && pathname === '/api/shorten') {
+      const targetUrl = String(url.searchParams.get('url') || '');
+      if (!/^https?:\/\//.test(targetUrl)) {
+        return sendJson(res, 400, { error: 'URL inválida' });
+      }
+      try {
+        const https = require('https');
+        const shorten = (apiUrl) => new Promise((resolve, reject) => {
+          const r = https.get(apiUrl, { timeout: 6000 }, (resp) => {
+            let body = '';
+            resp.on('data', c => (body += c));
+            resp.on('end', () => {
+              const trimmed = body.trim();
+              if (resp.statusCode === 200 && /^https?:\/\//.test(trimmed)) resolve(trimmed);
+              else reject(new Error('shortener failed'));
+            });
+          });
+          r.on('error', reject);
+          r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); });
+        });
+        const shortUrl = await shorten(`https://is.gd/create.php?format=simple&url=${encodeURIComponent(targetUrl)}`)
+          .catch(() => shorten(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(targetUrl)}`));
+        return sendJson(res, 200, { shortUrl });
+      } catch {
+        return sendJson(res, 200, { shortUrl: targetUrl });
+      }
+    }
+
+    // Short URL routes: /malustop/:code and direct /:code (e.g. /3423)
     if (req.method === 'GET' && /^\/malustop\/[A-Za-z0-9]{1,6}\/?$/.test(pathname)) {
+      return serveStatic(req, res, '/index.html');
+    }
+    if (
+      req.method === 'GET' &&
+      /^\/[A-Za-z0-9]{1,6}\/?$/.test(pathname) &&
+      !pathname.startsWith('/api') &&
+      pathname !== '/favicon.ico'
+    ) {
       return serveStatic(req, res, '/index.html');
     }
 

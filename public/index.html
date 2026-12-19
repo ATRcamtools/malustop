@@ -893,6 +893,7 @@
             <div id="lan-url" class="lan-url">http://...</div>
           </div>
           <button id="btn-copy-link" class="btn btn-secondary" type="button">Copiar link</button>
+          <button id="btn-shorten-link" class="btn btn-secondary" type="button">Encurtar</button>
         </div>
 
         <h2 class="section-title">Jogadores na sala (<span id="player-count">0</span>)</h2>
@@ -1318,8 +1319,11 @@
     function renderLobby(room) {
       const isLocalHost = /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
       const baseUrl = isLocalHost ? room.lanUrl : window.location.origin;
-      const shareUrl = `${baseUrl}/malustop/${encodeURIComponent(room.code)}`;
-      el('lan-url').textContent = shareUrl;
+      const shareUrl = `${baseUrl}/${encodeURIComponent(room.code)}`;
+      el('lan-url').dataset.fullUrl = shareUrl;
+      if (!el('lan-url').dataset.shortFor || el('lan-url').dataset.shortFor !== room.code) {
+        el('lan-url').textContent = shareUrl;
+      }
       el('player-count').textContent = room.players.length;
 
       const sorted = [...room.players].sort((a, b) => b.score - a.score);
@@ -1900,6 +1904,27 @@
       }
     });
 
+    el('btn-shorten-link').addEventListener('click', async () => {
+      const fullUrl = el('lan-url').dataset.fullUrl || el('lan-url').textContent;
+      const btn = el('btn-shorten-link');
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        const res = await api(`/api/shorten?url=${encodeURIComponent(fullUrl)}`);
+        if (res.shortUrl) {
+          el('lan-url').textContent = res.shortUrl;
+          el('lan-url').dataset.shortFor = state.room ? state.room.code : '';
+          await navigator.clipboard.writeText(res.shortUrl).catch(() => {});
+          toast(`Link curto copiado: ${res.shortUrl}`);
+        }
+      } catch {
+        toast('Não foi possível encurtar agora.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Encurtar';
+      }
+    });
+
     el('opt-hard').addEventListener('change', (e) => {
       if (!state.room) return;
       api('/api/rooms/settings', { code: state.room.code, includeHardLetters: e.target.checked }).catch(() => {});
@@ -1978,9 +2003,9 @@
     // Init
     showView('home');
     renderAvatars();
-    const pathMatch = window.location.pathname.match(/^\/malustop\/([A-Za-z0-9]{1,6})\/?$/);
+    const pathMatch = window.location.pathname.match(/^\/(?:malustop\/)?([A-Za-z0-9]{1,6})\/?$/);
     const urlParams = new URLSearchParams(window.location.search);
-    const roomFromUrl = (pathMatch ? pathMatch[1] : (urlParams.get('sala') || '')).trim().toUpperCase();
+    const roomFromUrl = (pathMatch && pathMatch[1].toLowerCase() !== 'api' ? pathMatch[1] : (urlParams.get('sala') || '')).trim().toUpperCase();
     if (roomFromUrl) {
       el('input-room').value = roomFromUrl;
     }
