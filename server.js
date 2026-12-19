@@ -11,16 +11,27 @@ const CATEGORIES = [
   { id: 'nome', label: 'Nome', default: true },
   { id: 'animal', label: 'Animal', default: true },
   { id: 'fruta', label: 'Fruta', default: true },
-  { id: 'objeto', label: 'Objeto', default: true },
   { id: 'cor', label: 'Cor', default: true },
-  { id: 'comida', label: 'Comida', default: true },
-  { id: 'lugar', label: 'Cidade / País', default: false },
-  { id: 'profissao', label: 'Profissão', default: false },
-  { id: 'parte_corpo', label: 'Parte do corpo', default: false },
-  { id: 'filme', label: 'Filme / Desenho', default: false },
-  { id: 'carro', label: 'Marca / Carro', default: false },
-  { id: 'musica', label: 'Música / Esporte', default: false }
+  { id: 'carro', label: 'Marca / Carro', default: true },
+  { id: 'objeto', label: 'Objeto', default: false },
+  { id: 'comida', label: 'Comida', default: false },
+  { id: 'lugar', label: 'Cidade, Estado, País', default: false }
 ];
+
+const CUSTOM_CATS_FILE = path.join(__dirname, 'custom-categories.json');
+let persistedCustomCategories = [];
+try {
+  if (fs.existsSync(CUSTOM_CATS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(CUSTOM_CATS_FILE, 'utf8'));
+    if (Array.isArray(parsed)) persistedCustomCategories = parsed;
+  }
+} catch {}
+
+function savePersistedCustomCategories() {
+  try {
+    fs.writeFileSync(CUSTOM_CATS_FILE, JSON.stringify(persistedCustomCategories, null, 2), 'utf8');
+  } catch {}
+}
 
 const PLAYER_COLORS = [
   '#8b5cf6', // Roxo
@@ -96,8 +107,8 @@ function createRoom(code, hostPlayer) {
     round: 1,
     settings: {
       categories: CATEGORIES.filter(c => c.default).map(c => c.id),
-      customCategories: [], // [{ id, label }]
-      timeLimit: 240, // 4 min default as suggested by user; 0 = unlimited
+      customCategories: [...persistedCustomCategories], // [{ id, label }]
+      timeLimit: 240, // 4 min default; 0 = unlimited (só acaba no STOP)
       totalRounds: 4, // 2, 4, 6, 8, 10, 0 = livre
       includeHardLetters: false
     },
@@ -548,6 +559,24 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { playerId: player.id, room: serializeRoom(room) });
     }
 
+    // Update player profile (name / avatar) from lobby
+    if (req.method === 'POST' && pathname === '/api/rooms/profile') {
+      const body = await readBody(req);
+      const room = rooms.get(sanitizeRoomCode(body.code));
+      if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      const player = room.players.find(p => p.id === body.playerId);
+      if (!player) return sendJson(res, 403, { error: 'Jogador inválido' });
+      if (typeof body.name === 'string') {
+        const clean = body.name.trim().slice(0, 20);
+        if (clean) player.name = clean;
+      }
+      if (typeof body.avatar === 'string' && body.avatar.trim()) {
+        player.avatar = body.avatar.trim().slice(0, 4);
+      }
+      broadcast(room, 'state');
+      return sendJson(res, 200, { ok: true });
+    }
+
     // Update settings
     if (req.method === 'POST' && pathname === '/api/rooms/settings') {
       const body = await readBody(req);
@@ -556,22 +585,25 @@ const server = http.createServer(async (req, res) => {
       if (room.phase !== 'lobby') return sendJson(res, 400, { error: 'Só é possível editar no lobby' });
 
       if (typeof body.addCustomCategory === 'string') {
-        const label = body.addCustomCategory.trim().slice(0, 26);
+        const label = body.addCustomCategory.trim().slice(0, 30);
         if (label) {
           const allCats = getAllCategories(room);
-          const slug = 'c_' + normalize(label).replace(/[^a-z0-9]+/g, '_') + '_' + Math.floor(Math.random() * 100);
+          const slug = 'c_' + normalize(label).replace(/[^a-z0-9]+/g, '_') + '_' + Math.floor(Math.random() * 1000);
           if (!allCats.some(c => normalize(c.label) === normalize(label))) {
-            room.settings.customCategories.push({ id: slug, label, custom: true });
-            if (room.settings.categories.length < 12) {
-              room.settings.categories.push(slug);
+            const newCat = { id: slug, label, custom: true };
+            room.settings.customCategories.push(newCat);
+            room.settings.categories.push(slug);
+            if (!persistedCustomCategories.some(c => normalize(c.label) === normalize(label))) {
+              persistedCustomCategories.push(newCat);
+              savePersistedCustomCategories();
             }
           }
         }
       }
       if (Array.isArray(body.categories)) {
         const validIds = new Set(getAllCategories(room).map(c => c.id));
-        const filtered = body.categories.filter(id => validIds.has(id)).slice(0, 12);
-        if (filtered.length >= 1) room.settings.categories = filtered;
+        const filtered = body.categories.filter(id => validIds.has(id));
+        if (filtered.length >= 5) room.settings.categories = filtered;
       }
       if (typeof body.timeLimit === 'number' && [0, 60, 120, 180, 240, 300].includes(body.timeLimit)) {
         room.settings.timeLimit = body.timeLimit;
@@ -592,6 +624,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const room = rooms.get(sanitizeRoomCode(body.code));
       if (!room) return sendJson(res, 404, { error: 'Sala não encontrada' });
+      if (room.settings.categories.length < 5) {
+        return sendJson(res, 400, { error: 'Selecione pelo menos 5 categorias para começar.' });
+      }
       startRoundDraw(room);
       return sendJson(res, 200, { ok: true });
     }

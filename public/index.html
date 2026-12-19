@@ -315,8 +315,8 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 12px 14px;
+      gap: 8px;
+      padding: 8px 12px;
       border-radius: 12px;
       background: rgba(139, 92, 246, 0.12);
       border: 1px dashed rgba(139, 92, 246, 0.55);
@@ -325,11 +325,70 @@
 
     .lan-url {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       color: #ddd6fe;
       word-break: break-all;
     }
+
+    .emoji-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 10, 24, 0.72);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 80;
+    }
+
+    .emoji-modal {
+      width: 100%;
+      max-width: 310px;
+      background: linear-gradient(160deg, rgba(28, 37, 74, 0.98), rgba(14, 20, 44, 0.98));
+      border: 1.5px solid rgba(167, 139, 250, 0.5);
+      border-radius: 22px;
+      padding: 16px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+      animation: modalSpringIn 0.32s var(--spring) both;
+    }
+
+    .emoji-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    .inline-name-input {
+      background: rgba(11, 16, 38, 0.72) !important;
+      border: 1.5px solid rgba(148, 163, 184, 0.3) !important;
+      border-radius: 10px !important;
+      padding: 7px 10px !important;
+      font-size: 15px !important;
+      font-weight: 800 !important;
+      width: 100% !important;
+      max-width: 190px;
+      color: var(--text) !important;
+    }
+
+    .inline-avatar-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(167, 139, 250, 0.45);
+      background: rgba(139, 92, 246, 0.16);
+      font-size: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.14s var(--spring), background 0.15s;
+    }
+    .inline-avatar-btn:hover { transform: scale(1.08); background: rgba(139, 92, 246, 0.28); }
+    .inline-avatar-btn:active { transform: scale(0.95); }
 
     .big-letter {
       width: 112px;
@@ -884,15 +943,17 @@
     </section>
 
     <!-- LOBBY VIEW -->
-    <section id="view-lobby" class="hidden">
+    <section id="view-lobby" class="hidden" style="padding-top: 8px;">
       <div class="card">
         <div class="lan-box">
-          <div>
-            <div style="font-size: 11px; font-weight: 800; color: #c4b5fd; text-transform: uppercase;">Endereço para entrar pelo celular (mesmo Wi-Fi)</div>
-            <div id="lan-url" class="lan-url">http://...</div>
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 10px; font-weight: 800; color: #c4b5fd; text-transform: uppercase; letter-spacing: 0.06em;">LINK PRA SALA</div>
+            <div id="lan-url" class="lan-url">https://...</div>
           </div>
-          <button id="btn-copy-link" class="btn btn-secondary" type="button">Copiar link</button>
-          <button id="btn-shorten-link" class="btn btn-secondary" type="button">Encurtar</button>
+          <div class="row" style="gap: 6px; flex-shrink: 0;">
+            <button id="btn-copy-link" class="btn btn-secondary" style="padding: 8px 12px; font-size: 12px;" type="button">Copiar</button>
+            <button id="btn-shorten-link" class="btn btn-secondary" style="padding: 8px 12px; font-size: 12px;" type="button">Encurtar</button>
+          </div>
         </div>
 
         <h2 class="section-title">Jogadores na sala (<span id="player-count">0</span>)</h2>
@@ -901,8 +962,8 @@
 
       <div class="card">
         <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
-          <h2 class="section-title" style="margin: 0;">Categorias (até 12)</h2>
-          <span id="lobby-cat-count" class="pill" style="font-size: 11px;">6 / 12</span>
+          <h2 class="section-title" style="margin: 0;">MÍNIMO DE 5 CATEGORIAS</h2>
+          <span id="lobby-cat-count" class="pill" style="font-size: 11px;">5 selecionadas</span>
         </div>
         <div id="lobby-categories" class="chips" style="margin-bottom: 12px;"></div>
         <div class="row" style="margin-bottom: 16px;">
@@ -1059,6 +1120,17 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <!-- Modal compacto de escolha de emoji -->
+  <div id="emoji-modal-overlay" class="emoji-modal-overlay hidden">
+    <div class="emoji-modal">
+      <div class="row" style="justify-content: space-between; margin-bottom: 4px;">
+        <span style="font-size: 13px; font-weight: 800; color: var(--text);">Escolha seu ícone</span>
+        <button id="btn-close-emoji-modal" type="button" class="btn btn-ghost" style="padding: 4px 10px; font-size: 12px;">Fechar</button>
+      </div>
+      <div id="emoji-modal-grid" class="emoji-grid"></div>
+    </div>
+  </div>
+
   <script>
     const AVATARS = ['🦋', '🐱', '🐶', '🐻', '🦁', '😂', '🤪', '😎', '😜', '❤️', '🌸', '🌻'];
     const ALL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVXYZ'.split('');
@@ -1134,8 +1206,9 @@
       ['home', 'lobby', 'drawing', 'playing', 'review', 'finished'].forEach(v => {
         el(`view-${v}`).classList.toggle('hidden', v !== name);
       });
-      el('app-header').classList.toggle('hidden', name === 'home');
-      el('header-badges').classList.toggle('hidden', name === 'home');
+      const hideHeader = name === 'home' || name === 'lobby';
+      el('app-header').classList.toggle('hidden', hideHeader);
+      el('header-badges').classList.toggle('hidden', hideHeader);
     }
 
     async function api(path, body = null) {
@@ -1313,7 +1386,70 @@
       }
     }
 
+    let profileNameTimer = null;
+    function syncCustomCatsToStorage(room) {
+      const custom = (room.settings && room.settings.customCategories) || [];
+      if (custom.length > 0) {
+        try {
+          const saved = JSON.parse(localStorage.getItem('malu_stop_custom_cats') || '[]');
+          const merged = [...saved];
+          custom.forEach(c => {
+            if (!merged.some(s => normalize(s) === normalize(c.label))) merged.push(c.label);
+          });
+          localStorage.setItem('malu_stop_custom_cats', JSON.stringify(merged));
+        } catch {}
+      }
+    }
+
+    let syncedLocalCustomOnce = false;
+    function pushSavedLocalCustomCats(room) {
+      if (syncedLocalCustomOnce || !room) return;
+      syncedLocalCustomOnce = true;
+      try {
+        const saved = JSON.parse(localStorage.getItem('malu_stop_custom_cats') || '[]');
+        if (!Array.isArray(saved) || saved.length === 0) return;
+        const existingLabels = new Set((room.categoriesCatalog || []).map(c => normalize(c.label)));
+        saved.forEach(label => {
+          if (label && !existingLabels.has(normalize(label))) {
+            api('/api/rooms/settings', { code: room.code, addCustomCategory: label }).catch(() => {});
+          }
+        });
+      } catch {}
+    }
+
+    function openEmojiModal() {
+      const overlay = el('emoji-modal-overlay');
+      const grid = el('emoji-modal-grid');
+      grid.innerHTML = '';
+      AVATARS.forEach(emoji => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `avatar-btn ${state.avatar === emoji ? 'active' : ''}`;
+        b.style.width = '100%';
+        b.style.height = '48px';
+        b.textContent = emoji;
+        b.addEventListener('click', () => {
+          state.avatar = emoji;
+          localStorage.setItem('malu_stop_avatar', emoji);
+          renderAvatars();
+          overlay.classList.add('hidden');
+          if (state.room) {
+            api('/api/rooms/profile', {
+              code: state.room.code,
+              playerId: state.playerId,
+              avatar: emoji
+            }).catch(() => {});
+          }
+        });
+        grid.appendChild(b);
+      });
+      overlay.classList.remove('hidden');
+    }
+
     function renderLobby(room) {
+      syncCustomCatsToStorage(room);
+      pushSavedLocalCustomCats(room);
+
       const isLocalHost = /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
       const baseUrl = isLocalHost ? room.lanUrl : window.location.origin;
       const shareUrl = `${baseUrl}/${encodeURIComponent(room.code)}`;
@@ -1323,27 +1459,89 @@
       }
       el('player-count').textContent = room.players.length;
 
+      // Preserve focus if user is currently typing their name in the lobby
+      const activeEl = document.activeElement;
+      const editingMyName = activeEl && activeEl.id === 'lobby-my-name-input';
+      const cursorPos = editingMyName ? activeEl.selectionStart : null;
+
       const sorted = [...room.players].sort((a, b) => b.score - a.score);
       const pBox = el('lobby-players');
-      pBox.innerHTML = '';
-      sorted.forEach(p => {
-        const div = document.createElement('div');
-        div.className = 'player-row';
-        const isMe = p.id === state.playerId;
-        const pColor = p.color || '#8b5cf6';
-        div.style.borderLeft = `4px solid ${pColor}`;
-        div.innerHTML = `
-          <div class="row" style="gap:10px;">
-            <span class="dot ${p.connected ? '' : 'off'}" style="background:${p.connected ? pColor : ''}"></span>
-            <span style="font-size:20px;">${escapeHtml(p.avatar)}</span>
-            <span style="font-weight:800; color:${pColor};">${escapeHtml(p.name)} ${isMe ? '<span style="color:var(--muted); font-size:12px;">(você)</span>' : ''}</span>
-          </div>
-          <span class="pill" style="font-family:monospace;">${p.score} pts</span>
-        `;
-        pBox.appendChild(div);
-      });
+      if (!editingMyName) {
+        pBox.innerHTML = '';
+        sorted.forEach(p => {
+          const div = document.createElement('div');
+          div.className = 'player-row';
+          const isMe = p.id === state.playerId;
+          const pColor = p.color || '#8b5cf6';
+          div.style.borderLeft = `4px solid ${pColor}`;
 
-      el('lobby-cat-count').textContent = `${room.settings.categories.length} / 12`;
+          if (isMe) {
+            div.innerHTML = `
+              <div class="row" style="gap:8px; flex:1; min-width:0; flex-wrap:nowrap;">
+                <span class="dot ${p.connected ? '' : 'off'}" style="background:${p.connected ? pColor : ''}; flex-shrink:0;"></span>
+                <button type="button" id="lobby-my-avatar-btn" class="inline-avatar-btn" title="Trocar ícone">${escapeHtml(p.avatar)}</button>
+                <input id="lobby-my-name-input" type="text" maxlength="20" class="inline-name-input" placeholder="Seu nome" value="${escapeHtml(p.name)}" style="border-color:${pColor}88 !important;" />
+              </div>
+              <span class="pill" style="font-family:monospace; flex-shrink:0;">${p.score} pts</span>
+            `;
+            div.querySelector('#lobby-my-avatar-btn').addEventListener('click', openEmojiModal);
+            const nameInput = div.querySelector('#lobby-my-name-input');
+            nameInput.addEventListener('input', () => {
+              const val = nameInput.value;
+              state.name = val;
+              localStorage.setItem('malu_stop_name', val.trim() || 'Jogador');
+              clearTimeout(profileNameTimer);
+              profileNameTimer = setTimeout(() => {
+                const clean = nameInput.value.trim();
+                if (!clean) return;
+                api('/api/rooms/profile', {
+                  code: room.code,
+                  playerId: state.playerId,
+                  name: clean
+                }).catch(() => {});
+              }, 350);
+            });
+            nameInput.addEventListener('keydown', e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                nameInput.blur();
+              }
+            });
+            nameInput.addEventListener('blur', () => {
+              const clean = nameInput.value.trim();
+              if (!clean) return;
+              clearTimeout(profileNameTimer);
+              api('/api/rooms/profile', {
+                code: room.code,
+                playerId: state.playerId,
+                name: clean
+              }).catch(() => {});
+            });
+          } else {
+            div.innerHTML = `
+              <div class="row" style="gap:10px;">
+                <span class="dot ${p.connected ? '' : 'off'}" style="background:${p.connected ? pColor : ''}"></span>
+                <span style="font-size:20px;">${escapeHtml(p.avatar)}</span>
+                <span style="font-weight:800; color:${pColor};">${escapeHtml(p.name)}</span>
+              </div>
+              <span class="pill" style="font-family:monospace;">${p.score} pts</span>
+            `;
+          }
+          pBox.appendChild(div);
+        });
+      } else {
+        // Update scores/dots of other rows safely without losing input focus
+        const me = room.players.find(p => p.id === state.playerId);
+        if (me) {
+          const avBtn = el('lobby-my-avatar-btn');
+          if (avBtn) avBtn.textContent = me.avatar;
+        }
+        if (cursorPos !== null && activeEl.setSelectionRange) {
+          activeEl.setSelectionRange(cursorPos, cursorPos);
+        }
+      }
+
+      el('lobby-cat-count').textContent = `${room.settings.categories.length} selecionada${room.settings.categories.length === 1 ? '' : 's'}`;
 
       const cBox = el('lobby-categories');
       cBox.innerHTML = '';
@@ -1356,10 +1554,9 @@
         btn.addEventListener('click', () => {
           let next = [...room.settings.categories];
           if (active) {
-            if (next.length <= 1) return toast('Deixe pelo menos 1 categoria!');
+            if (next.length <= 5) return toast('Deixe pelo menos 5 categorias!');
             next = next.filter(id => id !== cat.id);
           } else {
-            if (next.length >= 12) return toast('Máximo de 12 categorias!');
             next.push(cat.id);
           }
           api('/api/rooms/settings', { code: room.code, categories: next }).catch(() => {});
@@ -1965,11 +2162,25 @@
       api('/api/rooms/lobby', { code: state.room.code }).catch(err => toast(err.message));
     });
 
+    el('btn-close-emoji-modal').addEventListener('click', () => {
+      el('emoji-modal-overlay').classList.add('hidden');
+    });
+    el('emoji-modal-overlay').addEventListener('click', (e) => {
+      if (e.target === el('emoji-modal-overlay')) el('emoji-modal-overlay').classList.add('hidden');
+    });
+
     el('btn-add-cat').addEventListener('click', () => {
       if (!state.room) return;
       const input = el('input-custom-cat');
       const label = input.value.trim();
       if (!label) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem('malu_stop_custom_cats') || '[]');
+        if (!saved.some(s => normalize(s) === normalize(label))) {
+          saved.push(label);
+          localStorage.setItem('malu_stop_custom_cats', JSON.stringify(saved));
+        }
+      } catch {}
       api('/api/rooms/settings', { code: state.room.code, addCustomCategory: label })
         .then(() => { input.value = ''; })
         .catch(err => toast(err.message));
